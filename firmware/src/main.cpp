@@ -314,7 +314,7 @@ class ControlCB : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic* c) override {
     NimBLEAttValue v = c->getValue();
     Cmd cmd;
-    cmd.len = min((size_t)sizeof(cmd.data), v.length());
+    cmd.len = (uint8_t)min((size_t)sizeof(cmd.data), (size_t)v.length());
     memcpy(cmd.data, v.data(), cmd.len);
     xQueueSend(cmdQueue, &cmd, 0);
   }
