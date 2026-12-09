@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Würfel in Iso-Ansicht: drei sichtbare Seiten in drei Projektfarben -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#4A7CF0" android:pathData="M54,30 L76,42 L54,54 L32,42 Z" />
+    <path android:fillColor="#E64646" android:pathData="M32,42 L54,54 L54,78 L32,66 Z" />
+    <path android:fillColor="#3CC85A" android:pathData="M76,42 L76,66 L54,78 L54,54 Z" />
+</vector>

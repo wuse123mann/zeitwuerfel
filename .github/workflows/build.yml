@@ -1,0 +1,93 @@
+name: Bauen
+
+# Baut bei jedem Push auf main: APK, Firmware (zum Flashen im Browser) und die STL-Dateien
+# fürs Gehäuse, und hängt alles an ein neues GitHub-Release.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    env:
+      V: v1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # ---------------------------------------------------------- App
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: APK bauen
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      # ---------------------------------------------------------- Firmware
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Firmware bauen
+        run: |
+          pip install -q platformio
+          pio run -d firmware
+          B=firmware/.pio/build/zeitwuerfel
+          P=~/.platformio/packages
+          python $P/tool-esptoolpy/esptool.py --chip esp32c3 merge_bin -o zeitwuerfel-firmware-komplett.bin \
+            0x0 $B/bootloader.bin 0x8000 $B/partitions.bin \
+            0xe000 $P/framework-arduinoespressif32/tools/partitions/boot_app0.bin 0x10000 $B/firmware.bin
+          cp $B/firmware.bin zeitwuerfel-firmware-update.bin
+
+      # ---------------------------------------------------------- Gehäuse
+      - name: STL-Dateien erzeugen
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openscad fonts-liberation > /dev/null
+          mkdir stl
+          cd gehaeuse
+          for t in unterteil deckel einsatz; do
+            openscad -q -o ../stl/$t.stl -D "teil=\"$t\"" zeitwuerfel.scad
+          done
+          for n in 1 2 3 4 5 6; do
+            openscad -q -o ../stl/fenster_$n.stl -D 'teil="fenster"' -D "fenster_text=\"$n\"" zeitwuerfel.scad
+          done
+          openscad -q -o ../stl/fenster_leer.stl -D 'teil="fenster"' -D 'fenster_text=""' zeitwuerfel.scad
+          cd ../stl && zip -q ../zeitwuerfel-gehaeuse-stl.zip *.stl
+
+      # ---------------------------------------------------------- Release
+      - name: Dateien umbenennen
+        run: cp app/build/outputs/apk/release/app-release.apk "Zeitwuerfel-$V.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zeitwuerfel-${{ env.V }}
+          path: |
+            Zeitwuerfel-*.apk
+            zeitwuerfel-firmware-*.bin
+            zeitwuerfel-gehaeuse-stl.zip
+
+      - name: Release erstellen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.V }}
+          name: Zeitwürfel ${{ env.V }}
+          body: |
+            Automatisch gebaut aus ${{ github.sha }}.
+            * **Zeitwuerfel-…apk** – App fürs Handy
+            * **zeitwuerfel-firmware-komplett.bin** – erstes Flashen per USB (Adresse 0x0)
+            * **zeitwuerfel-firmware-update.bin** – Update per WLAN aus der App
+            * **zeitwuerfel-gehaeuse-stl.zip** – Druckteile
+          files: |
+            Zeitwuerfel-*.apk
+            zeitwuerfel-firmware-*.bin
+            zeitwuerfel-gehaeuse-stl.zip
+          make_latest: true

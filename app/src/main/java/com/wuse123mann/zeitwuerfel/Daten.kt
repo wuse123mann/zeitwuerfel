@@ -1,0 +1,207 @@
+package com.wuse123mann.zeitwuerfel
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** Ein Würfelwechsel: ab [zeit] (Unix-Sekunden) läuft [projekt]. Name und Farbe werden beim
+ *  Speichern festgehalten, damit spätere Umbenennungen die Vergangenheit nicht verändern. */
+data class Ereignis(
+    val id: Long,
+    val zeit: Long,
+    val seite: Int,
+    val projekt: String,
+    val farbe: Int,
+    val pause: Boolean,
+)
+
+/** Ein Zeitabschnitt zwischen zwei Wechseln. */
+data class Abschnitt(
+    val ereignis: Ereignis,
+    val start: Long,
+    val ende: Long,
+    val laeuft: Boolean,
+) {
+    val dauer get() = ende - start
+}
+
+data class Seite(val name: String, val farbe: Int)
+
+object Farben {
+    val auswahl = listOf(
+        0xFFE64646, 0xFFF08C28, 0xFFF0C814, 0xFF8CD23C, 0xFF3CC85A, 0xFF28C8B4,
+        0xFF32AAF0, 0xFF4A7CF0, 0xFF7850E6, 0xFFAA32DC, 0xFFE63CA0, 0xFF8C8C8C,
+    ).map { it.toInt() }
+}
+
+/** Projekte = Belegung der 6 Würfelseiten, plus Licht-Einstellungen. */
+class Einstellungen(context: Context) {
+    private val p = context.getSharedPreferences("einstellungen", Context.MODE_PRIVATE)
+
+    private val standard = listOf(
+        Seite("Projekt A", Farben.auswahl[0]),
+        Seite("Projekt B", Farben.auswahl[4]),
+        Seite("Projekt C", Farben.auswahl[7]),
+        Seite("Besprechung", Farben.auswahl[2]),
+        Seite("E-Mails", Farben.auswahl[9]),
+        Seite("Pause", Farben.auswahl[11]),
+    )
+
+    fun seiten(): List<Seite> = (0 until 6).map {
+        Seite(
+            p.getString("name$it", null) ?: standard[it].name,
+            p.getInt("farbe$it", standard[it].farbe),
+        )
+    }
+
+    fun speichereSeite(i: Int, s: Seite) =
+        p.edit().putString("name$i", s.name).putInt("farbe$i", s.farbe).apply()
+
+    var pauseSeite: Int
+        get() = p.getInt("pause", 5)
+        set(v) = p.edit().putInt("pause", v).apply()
+
+    var helligkeit: Int
+        get() = p.getInt("hell", 120)
+        set(v) = p.edit().putInt("hell", v).apply()
+
+    var dauerlicht: Boolean
+        get() = p.getBoolean("dauer", false)
+        set(v) = p.edit().putBoolean("dauer", v).apply()
+
+    var adresse: String?
+        get() = p.getString("adresse", null)
+        set(v) = p.edit().putString("adresse", v).apply()
+
+    var tagesziel: Float
+        get() = p.getFloat("ziel", 7.7f)
+        set(v) = p.edit().putFloat("ziel", v).apply()
+}
+
+class Datenbank private constructor(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, "zeitwuerfel.db", null, 1) {
+
+    companion object {
+        @Volatile private var instanz: Datenbank? = null
+        fun von(context: Context) = instanz ?: synchronized(this) {
+            instanz ?: Datenbank(context).also { instanz = it }
+        }
+    }
+
+    /** Zählt hoch, sobald sich etwas ändert – die Oberfläche lädt dann neu. */
+    private val _version = MutableStateFlow(0)
+    val version: StateFlow<Int> = _version
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE ereignis(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                zeit INTEGER NOT NULL,
+                seite INTEGER NOT NULL,
+                projekt TEXT NOT NULL,
+                farbe INTEGER NOT NULL,
+                pause INTEGER NOT NULL,
+                UNIQUE(zeit, seite))"""
+        )
+        db.execSQL("CREATE INDEX idx_zeit ON ereignis(zeit)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, alt: Int, neu: Int) {}
+
+    /** Neues Ereignis vom Würfel. Gibt false zurück, wenn es schon da war. */
+    fun einfuegen(zeit: Long, seite: Int, projekt: String, farbe: Int, pause: Boolean): Boolean {
+        val cv = ContentValues().apply {
+            put("zeit", zeit); put("seite", seite); put("projekt", projekt)
+            put("farbe", farbe); put("pause", if (pause) 1 else 0)
+        }
+        val id = writableDatabase.insertWithOnConflict("ereignis", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+        if (id != -1L) _version.value++
+        return id != -1L
+    }
+
+    fun aendern(id: Long, projekt: String, farbe: Int, pause: Boolean, seite: Int) {
+        val cv = ContentValues().apply {
+            put("projekt", projekt); put("farbe", farbe); put("pause", if (pause) 1 else 0); put("seite", seite)
+        }
+        writableDatabase.update("ereignis", cv, "id=?", arrayOf(id.toString()))
+        _version.value++
+    }
+
+    fun zeitAendern(id: Long, zeit: Long) {
+        val cv = ContentValues().apply { put("zeit", zeit) }
+        writableDatabase.updateWithOnConflict("ereignis", cv, "id=?", arrayOf(id.toString()), SQLiteDatabase.CONFLICT_IGNORE)
+        _version.value++
+    }
+
+    fun loeschen(id: Long) {
+        writableDatabase.delete("ereignis", "id=?", arrayOf(id.toString()))
+        _version.value++
+    }
+
+    fun alleLoeschen() {
+        writableDatabase.delete("ereignis", null, null)
+        _version.value++
+    }
+
+    private fun lesen(where: String, args: Array<String>, order: String = "zeit ASC", limit: String? = null): List<Ereignis> {
+        val liste = mutableListOf<Ereignis>()
+        readableDatabase.query("ereignis", null, where, args, null, null, order, limit).use { c ->
+            while (c.moveToNext()) {
+                liste += Ereignis(
+                    c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3), c.getInt(4), c.getInt(5) == 1
+                )
+            }
+        }
+        return liste
+    }
+
+    fun letztes(): Ereignis? = lesen("1=1", arrayOf(), "zeit DESC", "1").firstOrNull()
+
+    /** Abschnitte, die den Zeitraum [von, bis) berühren, auf ihn zugeschnitten. Pausen sind nicht dabei. */
+    fun abschnitte(von: Long, bis: Long, jetzt: Long = Instant.now().epochSecond): List<Abschnitt> {
+        val davor = lesen("zeit < ?", arrayOf(von.toString()), "zeit DESC", "1")
+        val drin = lesen("zeit >= ? AND zeit < ?", arrayOf(von.toString(), bis.toString()))
+        val danach = lesen("zeit >= ?", arrayOf(bis.toString()), "zeit ASC", "1")
+        val alle = davor + drin
+        val ergebnis = mutableListOf<Abschnitt>()
+        for ((i, e) in alle.withIndex()) {
+            val naechstes = alle.getOrNull(i + 1) ?: danach.firstOrNull()
+            val laeuft = naechstes == null
+            val ende = naechstes?.zeit ?: jetzt
+            val s = maxOf(e.zeit, von)
+            val en = minOf(ende, bis)
+            if (!e.pause && en > s) ergebnis += Abschnitt(e, s, en, laeuft && ende == jetzt)
+        }
+        return ergebnis
+    }
+
+    /** Alle Ereignisse eines Tages (für die Bearbeitung), inkl. Pausen. */
+    fun ereignisseAm(tag: LocalDate): List<Ereignis> {
+        val zone = ZoneId.systemDefault()
+        val von = tag.atStartOfDay(zone).toEpochSecond()
+        val bis = tag.plusDays(1).atStartOfDay(zone).toEpochSecond()
+        return lesen("zeit >= ? AND zeit < ?", arrayOf(von.toString(), bis.toString()))
+    }
+}
+
+fun tagesgrenzen(tag: LocalDate): Pair<Long, Long> {
+    val zone = ZoneId.systemDefault()
+    return tag.atStartOfDay(zone).toEpochSecond() to tag.plusDays(1).atStartOfDay(zone).toEpochSecond()
+}
+
+fun dauerText(sekunden: Long): String {
+    val m = sekunden / 60
+    return "%d:%02d h".format(m / 60, m % 60)
+}
+
+/** Summen je Projekt, größtes zuerst. */
+fun summen(abschnitte: List<Abschnitt>): List<Triple<String, Int, Long>> =
+    abschnitte.groupBy { it.ereignis.projekt }
+        .map { (name, l) -> Triple(name, l.last().ereignis.farbe, l.sumOf { it.dauer }) }
+        .sortedByDescending { it.third }
