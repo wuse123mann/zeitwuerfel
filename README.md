@@ -43,6 +43,8 @@ als alles andere.
 
 ## Verdrahtung
 
+![Schaltplan](docs/schaltplan.png)
+
 | Von | Nach |
 |---|---|
 | Akku + / − | TP4056 B+ / B− |
@@ -50,7 +52,7 @@ als alles andere.
 | TP4056 OUT− | ESP32 GND |
 | TP4056 OUT+ → 100 kΩ → **GPIO1** → 100 kΩ → GND | Akkuspannung messen |
 | MPU6050 VCC / GND | ESP32 3V3 / GND |
-| MPU6050 SDA / SCL / INT | **GPIO6 / GPIO7 / GPIO3** |
+| MPU6050 SDA / SCL / INT | **GPIO6 / GPIO7 / GPIO5** |
 | AO3401 Source | ESP32 3V3 |
 | AO3401 Gate | **GPIO4**, plus 10 kΩ nach 3V3 |
 | AO3401 Drain | 5V-Pin aller sechs LEDs (sie laufen mit 3,3 V, das reicht für eine LED) |

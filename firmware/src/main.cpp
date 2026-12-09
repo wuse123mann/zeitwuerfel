@@ -26,7 +26,7 @@
 // ---------------------------------------------------------------- Pins
 static const int PIN_SDA      = 6;
 static const int PIN_SCL      = 7;
-static const int PIN_MPU_INT  = 3;   // muss GPIO0..5 sein (Aufwecken aus Tiefschlaf)
+static const int PIN_MPU_INT  = 5;   // muss GPIO0..5 sein (Aufwecken aus Tiefschlaf)
 static const int PIN_LED_DATA = 10;
 static const int PIN_LED_PWR  = 4;   // Gate des P-MOSFET (LOW = LEDs an)
 static const int PIN_BATT     = 1;   // Spannungsteiler 100k/100k von Akku+

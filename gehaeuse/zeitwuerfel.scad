@@ -137,11 +137,8 @@ module einsatz() {
     union() {
       translate([0, 0, bein]) cube([P, P, 2]);
       for (x = [0, P - 5], y = [0, P - 5]) cube([5, 5, bein + 1]);
-      // Rand gegen Verrutschen des Akkus
-      translate([0, 0, bein]) difference() {
-        cube([P, P, 5]);
-        translate([2, 2, -1]) cube([P - 4, P - 4, 7]);
-      }
+      // Rand an zwei Seiten gegen Verrutschen (Akku 50 mm lang passt zwischen die offenen Seiten)
+      for (y = [0, P - 2]) translate([0, y, bein]) cube([P, 2, 5]);
     }
     translate([P / 2, P / 2, 0]) cylinder(d = 12, h = 30);   // Kabel
     for (x = [P / 2 - 15, P / 2 + 15])                         // Schlitze für Klettband
