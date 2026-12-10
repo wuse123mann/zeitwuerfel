@@ -31,6 +31,10 @@ data class GeraetStatus(
     /** 0 = kein WLAN eingerichtet, 1 = verbindet, 2 = verbunden, 3 = keine Verbindung */
     val wlan: Int = 0,
     val ip: String = "",
+    /** WLAN, mit dem der Buzzer gerade verbunden ist (leer = keins). */
+    val wlanAktiv: String = "",
+    /** Alle im Buzzer gespeicherten WLANs. */
+    val wlanListe: List<String> = emptyList(),
 )
 
 enum class Zustand(val text: String) {

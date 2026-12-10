@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,8 +50,7 @@ fun BuzzerKarte(einst: Einstellungen) {
     var drehUm by remember { mutableStateOf(einst.buzzerDrehUmgekehrt) }
     var halb by remember { mutableStateOf(einst.buzzerHalbeRasten) }
     var update by remember { mutableStateOf(false) }
-    var wlanDialog by remember { mutableStateOf(false) }
-    var wlanName by remember { mutableStateOf(einst.buzzerWlan) }
+    var wlanDialog by remember { mutableStateOf<String?>(null) }  // null = zu, "" = neu, sonst Name
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -103,30 +107,46 @@ fun BuzzerKarte(einst: Einstellungen) {
             Text("WLAN", style = MaterialTheme.typography.titleMedium)
             Text(
                 when {
-                    !verbunden -> wlanName?.let { "Eingerichtet: $it" } ?: "Nicht eingerichtet"
-                    status.wlan == 2 -> "Verbunden mit ${wlanName ?: "WLAN"}" +
+                    !verbunden -> "Buzzer nicht verbunden"
+                    status.wlan == 2 -> "Verbunden mit ${status.wlanAktiv.ifEmpty { "WLAN" }}" +
                         (if (status.ip.isNotEmpty()) " · ${status.ip}" else "")
-                    status.wlan == 1 -> "Verbinde mit ${wlanName ?: "WLAN"} …"
-                    status.wlan == 3 -> "Keine Verbindung zu ${wlanName ?: "WLAN"} – Name oder Passwort prüfen"
-                    else -> "Nicht eingerichtet"
+                    status.wlan == 1 -> "Suche WLAN …"
+                    status.wlan == 3 -> "Kein gespeichertes WLAN erreichbar (oder Passwort falsch)"
+                    else -> "Kein WLAN gespeichert"
                 }
             )
             Text(
-                "Mit WLAN holt sich der Buzzer die Uhrzeit aus dem Internet (stimmt dann auch nach dem " +
-                    "Abstecken, ohne Handy) und Updates laufen über dein WLAN. Nur 2,4 GHz.",
+                "Bis zu $MAX_WLANS WLANs, z. B. Büro und Home-Office: Der Buzzer nimmt das stärkste, das " +
+                    "gerade erreichbar ist. Mit WLAN holt er sich die Uhrzeit aus dem Internet, und Updates " +
+                    "laufen über dein WLAN. Nur 2,4 GHz.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ wlanDialog = true }, enabled = verbunden) {
-                    Text(if (wlanName == null) "WLAN einrichten" else "WLAN ändern")
-                }
-                if (wlanName != null || status.wlan != 0) {
-                    OutlinedButton({ Buzzer.wlanSenden("", ""); wlanName = null }, enabled = verbunden) {
-                        Text("Entfernen")
+            status.wlanListe.forEach { name ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Outlined.Wifi, null,
+                        tint = if (name == status.wlanAktiv && status.wlan == 2) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(name)
+                        if (name == status.wlanAktiv && status.wlan == 2) Text(
+                            "verbunden",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    TextButton({ wlanDialog = name }, enabled = verbunden) { Text("Passwort") }
+                    IconButton({ Buzzer.wlanEntfernen(name) }, enabled = verbunden) {
+                        Icon(Icons.Outlined.Delete, "$name entfernen")
                     }
                 }
             }
+            OutlinedButton(
+                { wlanDialog = "" }, Modifier.fillMaxWidth(),
+                enabled = verbunden && status.wlanListe.size < MAX_WLANS,
+            ) { Text("WLAN hinzufügen") }
 
             HorizontalDivider()
             OutlinedButton({ update = true }, Modifier.fillMaxWidth(), enabled = verbunden) { Text("Firmware-Update per WLAN") }
@@ -153,10 +173,11 @@ fun BuzzerKarte(einst: Einstellungen) {
         dismissButton = { TextButton({ update = false }) { Text("Abbrechen") } },
     )
 
-    if (wlanDialog) WlanDialog(wlanName, { wlanDialog = false }) { ssid, pw ->
-        Buzzer.wlanSenden(ssid, pw)
-        wlanName = ssid
-        wlanDialog = false
+    wlanDialog?.let { name ->
+        WlanDialog(name.ifEmpty { null }, { wlanDialog = null }) { ssid, pw ->
+            Buzzer.wlanHinzufuegen(ssid, pw)
+            wlanDialog = null
+        }
     }
 }
 
@@ -177,15 +198,16 @@ private fun SchalterZeile(titel: String, hinweis: String, an: Boolean, enabled: 
 
 @Composable
 private fun WlanDialog(name: String?, schliessen: () -> Unit, speichern: (String, String) -> Unit) {
+    val neu = name == null
     var ssid by remember { mutableStateOf(name ?: "") }
     var pw by remember { mutableStateOf("") }
     var zeigen by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = schliessen,
-        title = { Text("WLAN für den Buzzer") },
+        title = { Text(if (neu) "WLAN hinzufügen" else "Passwort für $name") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(ssid, { ssid = it }, label = { Text("WLAN-Name (SSID)") }, singleLine = true)
+                if (neu) OutlinedTextField(ssid, { ssid = it }, label = { Text("WLAN-Name (SSID)") }, singleLine = true)
                 OutlinedTextField(
                     pw, { pw = it }, label = { Text("Passwort") }, singleLine = true,
                     visualTransformation = if (zeigen) VisualTransformation.None else PasswordVisualTransformation(),
@@ -203,7 +225,7 @@ private fun WlanDialog(name: String?, schliessen: () -> Unit, speichern: (String
             }
         },
         confirmButton = {
-            TextButton({ speichern(ssid.trim(), pw) }, enabled = ssid.isNotBlank()) { Text("Verbinden") }
+            TextButton({ speichern(ssid.trim(), pw) }, enabled = ssid.isNotBlank()) { Text("Speichern") }
         },
         dismissButton = { TextButton(schliessen) { Text("Abbrechen") } },
     )

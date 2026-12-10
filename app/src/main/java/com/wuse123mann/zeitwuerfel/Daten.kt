@@ -73,11 +73,6 @@ class Einstellungen(context: Context) {
         set(v) = p.edit().putFloat("ziel", v).apply()
 
     // ---------------------------------------------------------------- Zeitbuzzer
-    /** Name des WLANs, das am Buzzer eingerichtet ist (das Passwort bleibt nur im Buzzer). */
-    var buzzerWlan: String?
-        get() = p.getString("buzzerWlan", null)
-        set(v) = p.edit().putString("buzzerWlan", v).apply()
-
     var buzzerAdresse: String?
         get() = p.getString("buzzerAdresse", null)
         set(v) = p.edit().putString("buzzerAdresse", v).apply()

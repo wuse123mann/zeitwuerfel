@@ -144,9 +144,11 @@ http://192.168.4.1 öffnen und `zeitbuzzer-firmware-update.bin` hochladen.
 
 ## WLAN (optional)
 
-Unter **Buzzer → WLAN einrichten** gibst du Name und Passwort deines WLANs ein (nur 2,4 GHz). Die App
-schickt beides per Bluetooth an den Buzzer, das Passwort wird nur dort gespeichert. Danach zeigt die
-App „Verbunden mit … · IP-Adresse“.
+Unter **Buzzer → WLAN hinzufügen** gibst du Name und Passwort eines WLANs ein (nur 2,4 GHz). Die App
+schickt beides per Bluetooth an den Buzzer, das Passwort wird nur dort gespeichert. Bis zu **5 WLANs**
+lassen sich speichern, z. B. Büro und Home-Office: Der Buzzer sucht im Hintergrund und verbindet sich
+mit dem stärksten, das gerade erreichbar ist. Bricht die Verbindung ab, sucht er neu. Die App zeigt
+die Liste, welches gerade verbunden ist (mit IP-Adresse), und pro WLAN *Passwort* ändern oder löschen.
 
 Was es bringt:
 
@@ -156,7 +158,7 @@ Was es bringt:
 * **Updates im eigenen WLAN**: *Firmware-Update per WLAN* öffnet die Update-Seite unter der IP des
   Buzzers (steht auch am Display), statt eines eigenen Update-WLANs.
 
-Die Zeiten selbst gehen weiter nur per Bluetooth ans Handy. *Entfernen* löscht die Zugangsdaten.
+Die Zeiten selbst gehen weiter nur per Bluetooth ans Handy.
 
 ## Bluetooth-Protokoll
 
@@ -166,5 +168,6 @@ Service `7a3e1001-2f5d-4c1b-9b0e-5a7c3e9d0001`, Gerätename `Zeitbuzzer`
 |---|---|---|
 | Zustand | `…1002` read/notify | laufendes Projekt (0–5, 255 = keins), letztes Projekt, Uhr gültig, WLAN (0 aus, 1 verbindet, 2 verbunden, 3 Fehler), IP (4 Byte) |
 | Ereignis | `…1003` notify | seq (u32), Unix-Zeit (u32), Projekt (u8, `FE` = Stopp), Art (u8: 0 Wechsel, 1 Korrektur) |
-| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Stopp-Feld · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) · `0E` Projektname (u8 Projekt, UTF-8, max. 32 Byte) · `0F` WLAN (u8 Länge + SSID, u8 Länge + Passwort; leere SSID = vergessen) |
+| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Stopp-Feld · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) · `0E` Projektname (u8 Projekt, UTF-8, max. 32 Byte) · `0F` WLAN speichern (u8 Länge + SSID, u8 Länge + Passwort; gleicher Name ändert, leere SSID = alle vergessen) · `10` WLAN vergessen (u8 Länge + SSID) |
 | Info | `…1005` read | Firmware-Version |
+| WLANs | `…1006` read/notify | Text, je Zeile ein WLAN: zuerst das verbundene (leer = keins), dann alle gespeicherten |

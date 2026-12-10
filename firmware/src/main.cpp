@@ -13,8 +13,9 @@
 //  * Läuft ein Projekt, leuchtet der ganze Ring in seiner Farbe und das Display zeigt den Namen.
 //    Gestoppt ist der Ring aus, das Display zeigt kurz „Gestoppt“ und geht dann auch aus.
 //
-// Optional verbindet er sich mit einem WLAN (Zugangsdaten aus der App): Dann holt er die Uhrzeit
-// per NTP aus dem Internet, und Firmware-Updates laufen über dieses WLAN.
+// Optional verbindet er sich mit einem WLAN (bis zu 5 gespeichert, z. B. Büro und Home-Office; er
+// nimmt das stärkste erreichbare): Dann holt er die Uhrzeit per NTP aus dem Internet, und
+// Firmware-Updates laufen über dieses WLAN.
 //
 // Die Wechsel werden gespeichert, bis die App sie per Bluetooth LE abgeholt
 // und bestätigt hat. Der Buzzer hängt am USB, er braucht keinen Akku und schläft nie.
@@ -29,7 +30,7 @@
 #include <Update.h>
 #include <sys/time.h>
 
-#define FW_VERSION "1.2.0"
+#define FW_VERSION "1.3.0"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -54,6 +55,7 @@ static const uint32_t KANAL_SUMME_MAX = 5100;
 #define UUID_EVENT   "7a3e1003-2f5d-4c1b-9b0e-5a7c3e9d0001"  // notify: seq u32, epoch u32, Projekt u8, Art u8
 #define UUID_CONTROL "7a3e1004-2f5d-4c1b-9b0e-5a7c3e9d0001"  // write: Befehle
 #define UUID_INFO    "7a3e1005-2f5d-4c1b-9b0e-5a7c3e9d0001"  // read: Firmware-Version
+#define UUID_WLANS   "7a3e1006-2f5d-4c1b-9b0e-5a7c3e9d0001"  // read/notify: verbundenes WLAN, dann alle gespeicherten (je Zeile)
 
 enum : uint8_t {
   CMD_SET_TIME   = 0x01,  // u32 epoch
@@ -67,7 +69,8 @@ enum : uint8_t {
   CMD_AKTUELL    = 0x0B,  // u8 laufendes Projekt (0xFF = keins), u8 letztes Projekt
   CMD_AUSRICHT   = 0x0D,  // u8 Start-LED, u8 Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten
   CMD_NAME       = 0x0E,  // u8 Projekt, dann der Name als UTF-8 (max. 32 Byte)
-  CMD_WLAN       = 0x0F,  // u8 Länge, SSID, u8 Länge, Passwort (SSID leer = WLAN vergessen)
+  CMD_WLAN       = 0x0F,  // u8 Länge, SSID, u8 Länge, Passwort: hinzufügen/ändern (SSID leer = alle vergessen)
+  CMD_WLAN_WEG   = 0x10,  // u8 Länge, SSID: dieses WLAN vergessen
 };
 
 enum : uint8_t { WLAN_AUS = 0, WLAN_VERBINDE = 1, WLAN_VERBUNDEN = 2, WLAN_FEHLER = 3 };
@@ -106,6 +109,7 @@ U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE, PIN_SCL, PIN_SD
 
 NimBLECharacteristic* chState = nullptr;
 NimBLECharacteristic* chEvent = nullptr;
+NimBLECharacteristic* chWlans = nullptr;
 static volatile bool connected = false;
 
 struct Cmd { uint8_t len; uint8_t data[120]; };
@@ -120,26 +124,128 @@ static uint32_t nowEpoch() {
 static bool timeValid() { return nowEpoch() > 1600000000UL; }
 
 // ---------------------------------------------------------------- WLAN
-static char wlanSsid[33] = "";
-static char wlanPw[65] = "";
+// Bis zu 5 Netze. Ohne Verbindung: im Hintergrund scannen, das stärkste bekannte nehmen,
+// 20 s probieren, sonst nach 30 s neu scannen. Blockiert nie (LEDs und Knopf laufen weiter).
+static const int MAX_WLANS = 5;
+static char wlanSsid[MAX_WLANS][33];
+static char wlanPw[MAX_WLANS][65];
+static int wlanAnzahl = 0;
 static uint8_t wlanZustand = WLAN_AUS;
-static uint32_t wlanSeit = 0;
+
+enum WlanSchritt { W_AUS, W_SCAN_STARTEN, W_SCANNT, W_VERBINDET, W_VERBUNDEN, W_WARTEN };
+static WlanSchritt wlanSchritt = W_AUS;
+static uint32_t wlanSchrittSeit = 0;
+static bool wlanVersucht = false;     // mindestens ein Durchlauf ohne Erfolg
+
+static void updateStateChar(bool notify);
+static void wlanListeMelden();
+
+static void wlanSpeichern() {
+  prefs.putUChar("wn", wlanAnzahl);
+  for (int i = 0; i < MAX_WLANS; i++) {
+    char ks[4] = {'w', 's', (char)('0' + i), 0}, kp[4] = {'w', 'p', (char)('0' + i), 0};
+    if (i < wlanAnzahl) { prefs.putString(ks, wlanSsid[i]); prefs.putString(kp, wlanPw[i]); }
+    else if (prefs.isKey(ks)) { prefs.remove(ks); prefs.remove(kp); }
+  }
+}
+
+static void wlanLaden() {
+  wlanAnzahl = min((int)prefs.getUChar("wn", 0), MAX_WLANS);
+  for (int i = 0; i < wlanAnzahl; i++) {
+    char ks[4] = {'w', 's', (char)('0' + i), 0}, kp[4] = {'w', 'p', (char)('0' + i), 0};
+    strlcpy(wlanSsid[i], prefs.getString(ks, "").c_str(), sizeof(wlanSsid[i]));
+    strlcpy(wlanPw[i], prefs.getString(kp, "").c_str(), sizeof(wlanPw[i]));
+  }
+  // Firmware 1.2.0 hatte genau ein WLAN
+  if (wlanAnzahl == 0 && prefs.isKey("wssid")) {
+    String alt = prefs.getString("wssid", "");
+    if (alt.length() > 0) {
+      strlcpy(wlanSsid[0], alt.c_str(), sizeof(wlanSsid[0]));
+      strlcpy(wlanPw[0], prefs.getString("wpw", "").c_str(), sizeof(wlanPw[0]));
+      wlanAnzahl = 1;
+    }
+    prefs.remove("wssid");
+    prefs.remove("wpw");
+    wlanSpeichern();
+  }
+}
+
+static void wlanSchrittSetzen(WlanSchritt w) { wlanSchritt = w; wlanSchrittSeit = millis(); }
 
 static void wlanStarten() {
   WiFi.persistent(false);
+  WiFi.setAutoReconnect(false);
   WiFi.disconnect(true);
-  if (wlanSsid[0] == 0) {
+  wlanVersucht = false;
+  if (wlanAnzahl == 0) {
     WiFi.mode(WIFI_OFF);
     wlanZustand = WLAN_AUS;
+    wlanSchrittSetzen(W_AUS);
     return;
   }
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("zeitbuzzer");
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(wlanSsid, wlanPw);
   configTime(0, 0, "pool.ntp.org", "time.google.com");  // Unix-Zeit (UTC), die App rechnet in Ortszeit um
   wlanZustand = WLAN_VERBINDE;
-  wlanSeit = millis();
+  wlanSchrittSetzen(W_SCAN_STARTEN);
+}
+
+static void wlanPruefen() {
+  uint32_t dauer = millis() - wlanSchrittSeit;
+  switch (wlanSchritt) {
+    case W_AUS:
+      return;
+    case W_SCAN_STARTEN:
+      WiFi.scanNetworks(true);  // asynchron
+      wlanSchrittSetzen(W_SCANNT);
+      break;
+    case W_SCANNT: {
+      int n = WiFi.scanComplete();
+      if (n == WIFI_SCAN_RUNNING && dauer < 15000) break;
+      int beste = -1, besteRssi = -1000;
+      for (int k = 0; k < n; k++) {
+        String ssid = WiFi.SSID(k);
+        for (int i = 0; i < wlanAnzahl; i++) {
+          if (ssid == wlanSsid[i] && WiFi.RSSI(k) > besteRssi) { beste = i; besteRssi = WiFi.RSSI(k); }
+        }
+      }
+      WiFi.scanDelete();
+      if (beste >= 0) {
+        WiFi.begin(wlanSsid[beste], wlanPw[beste]);
+        wlanSchrittSetzen(W_VERBINDET);
+      } else {
+        wlanVersucht = true;
+        wlanSchrittSetzen(W_WARTEN);
+      }
+      break;
+    }
+    case W_VERBINDET:
+      if (WiFi.status() == WL_CONNECTED) {
+        wlanSchrittSetzen(W_VERBUNDEN);
+        wlanVersucht = false;
+        wlanListeMelden();
+      } else if (dauer > 20000) {
+        WiFi.disconnect();
+        wlanVersucht = true;
+        wlanSchrittSetzen(W_WARTEN);
+      }
+      break;
+    case W_VERBUNDEN:
+      if (WiFi.status() != WL_CONNECTED) {
+        WiFi.disconnect();
+        wlanListeMelden();
+        wlanSchrittSetzen(W_SCAN_STARTEN);
+      }
+      break;
+    case W_WARTEN:
+      if (dauer > 30000) wlanSchrittSetzen(W_SCAN_STARTEN);
+      break;
+  }
+  uint8_t neu = wlanSchritt == W_VERBUNDEN ? WLAN_VERBUNDEN : (wlanVersucht ? WLAN_FEHLER : WLAN_VERBINDE);
+  if (neu != wlanZustand) {
+    wlanZustand = neu;
+    updateStateChar(true);
+  }
 }
 
 // ---------------------------------------------------------------- Speicher
@@ -165,8 +271,7 @@ static void loadAll() {
   pauseProj = prefs.getUChar("pause", pauseProj);
   ledStart = prefs.getUChar("start", ledStart) % NUM_LEDS;
   ausrichtBits = prefs.getUChar("bits", ausrichtBits);
-  strlcpy(wlanSsid, prefs.getString("wssid", "").c_str(), sizeof(wlanSsid));
-  strlcpy(wlanPw, prefs.getString("wpw", "").c_str(), sizeof(wlanPw));
+  wlanLaden();
   aktuell = prefs.getUChar("akt", KEINS);
   letztes = prefs.getUChar("let", KEINS);
   if (aktuell >= NUM_PROJ) aktuell = KEINS;
@@ -475,6 +580,15 @@ static void updateStateChar(bool notify) {
   if (notify && connected) chState->notify();
 }
 
+// Erste Zeile: verbundenes WLAN (leer, wenn keins), danach alle gespeicherten
+static void wlanListeMelden() {
+  if (!chWlans) return;
+  String t = wlanSchritt == W_VERBUNDEN ? WiFi.SSID() : String("");
+  for (int i = 0; i < wlanAnzahl; i++) { t += "\n"; t += wlanSsid[i]; }
+  chWlans->setValue((uint8_t*)t.c_str(), t.length());
+  if (connected) chWlans->notify();
+}
+
 static void sendEvent(const Event& e) {
   if (!connected || !chEvent) return;
   chEvent->setValue((uint8_t*)&e, sizeof(Event));
@@ -515,11 +629,13 @@ static void setupBle() {
   NimBLECharacteristic* chCtrl = svc->createCharacteristic(
     UUID_CONTROL, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
   chCtrl->setCallbacks(new ControlCB());
+  chWlans = svc->createCharacteristic(UUID_WLANS, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
   NimBLECharacteristic* chInfo = svc->createCharacteristic(UUID_INFO, NIMBLE_PROPERTY::READ);
   chInfo->setValue(FW_VERSION);
   svc->start();
 
   updateStateChar(false);
+  wlanListeMelden();
 
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   adv->addServiceUUID(UUID_SERVICE);
@@ -582,7 +698,7 @@ static void korrigieren(int p) {
 static void runUpdateMode() {
   NimBLEDevice::deinit(true);
   String wo;
-  if (wlanZustand == WLAN_VERBUNDEN && WiFi.status() == WL_CONNECTED) {
+  if (wlanSchritt == W_VERBUNDEN && WiFi.status() == WL_CONNECTED) {
     wo = "http://" + WiFi.localIP().toString();   // im eigenen WLAN
   } else {
     WiFi.disconnect(true);
@@ -733,20 +849,62 @@ static void handleCmd(const Cmd& c) {
     case CMD_WLAN: {
       if (c.len < 2) break;
       int ls = min((int)d[0], 32);
-      if (c.len < 2 + ls + 1) { ls = 0; }
-      char ssid[33], pw[65];
-      memcpy(ssid, d + 1, ls);
-      ssid[ls] = 0;
-      int lp = ls > 0 ? min((int)d[1 + ls], 64) : 0;
-      if (c.len < 3 + ls + lp) lp = max(0, (int)c.len - 3 - ls);
-      memcpy(pw, d + 2 + ls, lp);
-      pw[lp] = 0;
-      strlcpy(wlanSsid, ssid, sizeof(wlanSsid));
-      strlcpy(wlanPw, pw, sizeof(wlanPw));
-      prefs.putString("wssid", wlanSsid);
-      prefs.putString("wpw", wlanPw);
+      if (c.len < 3 + ls) ls = 0;
+      if (ls == 0) {  // alle vergessen
+        wlanAnzahl = 0;
+      } else {
+        char ssid[33], pw[65];
+        memcpy(ssid, d + 1, ls);
+        ssid[ls] = 0;
+        int lp = min((int)d[1 + ls], 64);
+        lp = min(lp, max(0, (int)c.len - 3 - ls));
+        memcpy(pw, d + 2 + ls, lp);
+        pw[lp] = 0;
+        int i = 0;
+        while (i < wlanAnzahl && strcmp(wlanSsid[i], ssid) != 0) i++;
+        if (i == wlanAnzahl) {
+          if (wlanAnzahl == MAX_WLANS) {  // voll: ältestes raus
+            for (int k = 1; k < MAX_WLANS; k++) {
+              memcpy(wlanSsid[k - 1], wlanSsid[k], sizeof(wlanSsid[0]));
+              memcpy(wlanPw[k - 1], wlanPw[k], sizeof(wlanPw[0]));
+            }
+            i = MAX_WLANS - 1;
+          } else {
+            wlanAnzahl++;
+          }
+        }
+        strlcpy(wlanSsid[i], ssid, sizeof(wlanSsid[i]));
+        strlcpy(wlanPw[i], pw, sizeof(wlanPw[i]));
+      }
+      wlanSpeichern();
       wlanStarten();
       updateStateChar(true);
+      wlanListeMelden();
+      break;
+    }
+    case CMD_WLAN_WEG: {
+      if (c.len < 2) break;
+      int ls = min((int)d[0], min(32, (int)c.len - 2));
+      char ssid[33];
+      memcpy(ssid, d + 1, ls);
+      ssid[ls] = 0;
+      int keep = 0;
+      bool warVerbunden = wlanSchritt == W_VERBUNDEN && WiFi.SSID() == ssid;
+      for (int i = 0; i < wlanAnzahl; i++) {
+        if (strcmp(wlanSsid[i], ssid) == 0) continue;
+        if (keep != i) {
+          memcpy(wlanSsid[keep], wlanSsid[i], sizeof(wlanSsid[0]));
+          memcpy(wlanPw[keep], wlanPw[i], sizeof(wlanPw[0]));
+        }
+        keep++;
+      }
+      if (keep != wlanAnzahl) {
+        wlanAnzahl = keep;
+        wlanSpeichern();
+        if (warVerbunden || wlanAnzahl == 0) wlanStarten();
+        updateStateChar(true);
+        wlanListeMelden();
+      }
       break;
     }
     case CMD_AUSRICHT:
@@ -875,19 +1033,6 @@ static void uhrPruefen() {
   altMs = ms;
 }
 
-static void wlanPruefen() {
-  if (wlanSsid[0] == 0) return;
-  uint8_t neu;
-  if (WiFi.status() == WL_CONNECTED) neu = WLAN_VERBUNDEN;
-  else if (millis() - wlanSeit < 30000) neu = WLAN_VERBINDE;
-  else neu = WLAN_FEHLER;                // läuft weiter im Hintergrund (Auto-Reconnect)
-  if (neu == WLAN_VERBUNDEN) wlanSeit = millis();
-  if (neu != wlanZustand) {
-    if (neu == WLAN_VERBINDE && wlanZustand == WLAN_VERBUNDEN) wlanSeit = millis();
-    wlanZustand = neu;
-    updateStateChar(true);
-  }
-}
 
 void loop() {
   Cmd c;

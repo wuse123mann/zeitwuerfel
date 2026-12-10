@@ -26,6 +26,9 @@ object Buzzer : BleGeraet(
     const val CMD_AUSRICHT = 0x0D
     const val CMD_NAME = 0x0E
     const val CMD_WLAN = 0x0F
+    const val CMD_WLAN_WEG = 0x10
+    const val MAX_WLANS = 5
+    private val chWlans = UUID.fromString("7a3e1006-2f5d-4c1b-9b0e-5a7c3e9d0001")
     private const val MAX_NAME = 32
 
     private const val STOPP = 0xFE
@@ -38,10 +41,12 @@ object Buzzer : BleGeraet(
     override fun einrichten() {
         benachrichtigungAn(chZustand)
         benachrichtigungAn(chEreignis)
+        benachrichtigungAn(chWlans)
         uhrzeitSetzen()
         einstellungenSenden()
         lesen(chInfo)
         lesen(chZustand)
+        lesen(chWlans)
         befehl(CMD_DUMP)
         // nachdem die gespeicherten Wechsel da sind, den gemeinsamen Stand schicken
         handler.postDelayed({ aktuellSenden() }, 2_000)
@@ -81,6 +86,13 @@ object Buzzer : BleGeraet(
                 _status.value = s
             }
             chInfo -> _status.value = _status.value.copy(firmware = String(v))
+            chWlans -> {
+                val zeilen = String(v, Charsets.UTF_8).split('\n')
+                _status.value = _status.value.copy(
+                    wlanAktiv = zeilen.firstOrNull().orEmpty(),
+                    wlanListe = zeilen.drop(1).filter { it.isNotBlank() },
+                )
+            }
         }
     }
 
@@ -110,13 +122,19 @@ object Buzzer : BleGeraet(
         }
     }
 
-    /** WLAN-Zugangsdaten an den Buzzer (leere SSID = WLAN vergessen). */
-    fun wlanSenden(ssid: String, passwort: String) {
+    /** WLAN im Buzzer speichern (gleicher Name = Passwort ändern). Bis zu [MAX_WLANS]. */
+    fun wlanHinzufuegen(ssid: String, passwort: String) {
+        if (!bereit || !verbunden || ssid.isBlank()) return
+        val s = kuerzen(ssid, 32)
+        val p = kuerzen(passwort, 64)
+        schreiben(byteArrayOf(CMD_WLAN.toByte(), s.size.toByte()) + s + byteArrayOf(p.size.toByte()) + p)
+    }
+
+    /** Ein gespeichertes WLAN im Buzzer vergessen. */
+    fun wlanEntfernen(ssid: String) {
         if (!bereit || !verbunden) return
         val s = kuerzen(ssid, 32)
-        val p = if (s.isEmpty()) ByteArray(0) else kuerzen(passwort, 64)
-        schreiben(byteArrayOf(CMD_WLAN.toByte(), s.size.toByte()) + s + byteArrayOf(p.size.toByte()) + p)
-        einst.buzzerWlan = ssid.ifBlank { null }
+        schreiben(byteArrayOf(CMD_WLAN_WEG.toByte(), s.size.toByte()) + s)
     }
 
     private fun kuerzen(text: String, max: Int): ByteArray {
