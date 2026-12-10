@@ -1,6 +1,7 @@
 // Zeitbuzzer – Firmware
 // ESP32-C3 SuperMini + Drehgeber EC11 mit Taster + LED-Ring mit 24x WS2812B.
 // Ein timeBuzzer-Nachbau für die Zeitwürfel-App: gleiche Projekte, gleiche Zeiten.
+// Vorne zeigt ein OLED (0,96", SSD1306) den Namen des laufenden Projekts.
 //
 // Bedienung:
 //  * Drehen öffnet die Auswahl: Der Ring zeigt die 6 Projekte als je 4 LEDs in ihren Farben,
@@ -9,7 +10,8 @@
 //  * Kurz drücken ohne Auswahl: läuft etwas, wird gestoppt; sonst läuft das letzte Projekt weiter.
 //  * Lang drücken (1 s) in der Auswahl korrigiert: Die Zeit seit dem letzten Wechsel gehört
 //    dann zum gewählten Projekt, ohne neuen Startzeitpunkt.
-//  * Läuft ein Projekt, leuchtet der ganze Ring in seiner Farbe. Gestoppt ist er aus.
+//  * Läuft ein Projekt, leuchtet der ganze Ring in seiner Farbe und das Display zeigt den Namen.
+//    Gestoppt ist der Ring aus, das Display zeigt kurz „Gestoppt“ und geht dann auch aus.
 //
 // Wie beim Würfel werden die Wechsel gespeichert, bis die App sie per Bluetooth LE abgeholt
 // und bestätigt hat. Der Buzzer hängt am USB, er braucht keinen Akku und schläft nie.
@@ -18,18 +20,21 @@
 #include <Preferences.h>
 #include <NimBLEDevice.h>
 #include <Adafruit_NeoPixel.h>
+#include <U8g2lib.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Update.h>
 #include <sys/time.h>
 
-#define FW_VERSION "1.0.0"
+#define FW_VERSION "1.1.0"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
 static const int PIN_ENC_B    = 4;
 static const int PIN_TASTER   = 5;   // gegen GND, interner Pull-up
 static const int PIN_LED_DATA = 10;  // über 330 Ω an DIN des Rings
+static const int PIN_SDA      = 6;   // OLED
+static const int PIN_SCL      = 7;
 
 static const int NUM_LEDS  = 24;
 static const int NUM_PROJ  = 6;
@@ -58,6 +63,7 @@ enum : uint8_t {
   CMD_UPDATE     = 0x09,  // WLAN-Update-Modus starten
   CMD_AKTUELL    = 0x0B,  // u8 laufendes Projekt (0xFF = keins), u8 letztes Projekt
   CMD_AUSRICHT   = 0x0D,  // u8 Start-LED, u8 Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten
+  CMD_NAME       = 0x0E,  // u8 Projekt, dann der Name als UTF-8 (max. 32 Byte)
 };
 
 enum : uint8_t { ART_WECHSEL = 0, ART_KORREKTUR = 1 };
@@ -85,14 +91,18 @@ static uint8_t ausrichtBits = 0;
 static uint8_t aktuell = KEINS;   // laufendes Projekt
 static uint8_t letztes = KEINS;   // zuletzt gelaufenes Projekt (zum Weitermachen)
 
+static const int MAX_NAME = 32;
+static char namen[NUM_PROJ][MAX_NAME + 1];
+
 Preferences prefs;
 Adafruit_NeoPixel ring(NUM_LEDS, PIN_LED_DATA, NEO_GRB + NEO_KHZ800);
+U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE, PIN_SCL, PIN_SDA);
 
 NimBLECharacteristic* chState = nullptr;
 NimBLECharacteristic* chEvent = nullptr;
 static volatile bool connected = false;
 
-struct Cmd { uint8_t len; uint8_t data[24]; };
+struct Cmd { uint8_t len; uint8_t data[40]; };
 static QueueHandle_t cmdQueue;
 
 // ---------------------------------------------------------------- Zeit
@@ -130,6 +140,12 @@ static void loadAll() {
   letztes = prefs.getUChar("let", KEINS);
   if (aktuell >= NUM_PROJ) aktuell = KEINS;
   if (letztes >= NUM_PROJ) letztes = KEINS;
+  for (int i = 0; i < NUM_PROJ; i++) {
+    char key[4] = {'n', (char)('0' + i), 0};
+    String n = prefs.getString(key, "");
+    if (n.length() == 0) n = String("Projekt ") + (i + 1);
+    strlcpy(namen[i], n.c_str(), sizeof(namen[i]));
+  }
 }
 
 // ---------------------------------------------------------------- Drehgeber
@@ -300,6 +316,123 @@ static void zeichnen() {
 
   if (aktuell != KEINS) ringFuellen(colors[aktuell], 255);
   ausgeben();
+}
+
+// ---------------------------------------------------------------- Display
+// Zeigt den Namen des laufenden Projekts, beim Drehen den des gewählten. Gestoppt geht es
+// nach 20 s aus. Gegen Einbrennen wandert der Inhalt jede Minute ein paar Pixel.
+static const uint8_t* const SCHRIFTEN[] = {
+  u8g2_font_helvB18_tf, u8g2_font_helvB14_tf, u8g2_font_helvB12_tf, u8g2_font_helvB10_tf};
+static const int NUM_SCHRIFTEN = sizeof(SCHRIFTEN) / sizeof(SCHRIFTEN[0]);
+static const int OLED_B = 128, OLED_H = 64;
+static const int RAND = 4;                       // Platz für das Wandern
+static bool oledDa = false;
+static bool oledAn = true;
+static uint32_t gestopptSeit = 0;
+static uint32_t oledSignatur = 0;
+
+static uint32_t fnv(uint32_t h, const char* s) {
+  while (*s) { h ^= (uint8_t)*s++; h *= 16777619UL; }
+  return h;
+}
+
+// Text mittig zeichnen, in der größten Schrift, die passt; sonst zweizeilig, sonst gekürzt
+static void nameZeichnen(const char* text, int oben, int unten, int dx, int dy) {
+  int breite = OLED_B - 2 * RAND;
+  int mitte = (oben + unten) / 2 + dy;
+  for (int i = 0; i < NUM_SCHRIFTEN; i++) {
+    oled.setFont(SCHRIFTEN[i]);
+    if (oled.getUTF8Width(text) <= breite && oled.getMaxCharHeight() <= unten - oben) {
+      int w = oled.getUTF8Width(text);
+      oled.drawUTF8((OLED_B - w) / 2 + dx, mitte + oled.getAscent() / 2, text);
+      return;
+    }
+  }
+  // zweizeilig: am letzten Leerzeichen trennen, das in die erste Zeile passt
+  char z1[MAX_NAME + 1], z2[MAX_NAME + 1];
+  for (int f = 2; f < NUM_SCHRIFTEN; f++) {
+    oled.setFont(SCHRIFTEN[f]);
+    int h = oled.getAscent() - oled.getDescent() + 2;
+    if (2 * h > unten - oben) continue;
+    for (int k = strlen(text) - 1; k > 0; k--) {
+      if (text[k] != ' ') continue;
+      strlcpy(z1, text, min(k + 1, (int)sizeof(z1)));
+      strlcpy(z2, text + k + 1, sizeof(z2));
+      if (oled.getUTF8Width(z1) <= breite && oled.getUTF8Width(z2) <= breite) {
+        int y1 = mitte - h / 2 + oled.getAscent() / 2;
+        oled.drawUTF8((OLED_B - oled.getUTF8Width(z1)) / 2 + dx, y1, z1);
+        oled.drawUTF8((OLED_B - oled.getUTF8Width(z2)) / 2 + dx, y1 + h, z2);
+        return;
+      }
+    }
+  }
+  // gekürzt mit "…" (UTF-8-Zeichen nicht zerschneiden)
+  oled.setFont(u8g2_font_helvB10_tf);
+  char k[MAX_NAME + 4];
+  strlcpy(k, text, sizeof(k));
+  int n = strlen(k);
+  while (n > 0) {
+    do { n--; } while (n > 0 && (k[n] & 0xC0) == 0x80);
+    k[n] = 0;
+    char t[MAX_NAME + 8];
+    snprintf(t, sizeof(t), "%s...", k);
+    if (oled.getUTF8Width(t) <= breite) {
+      oled.drawUTF8((OLED_B - oled.getUTF8Width(t)) / 2 + dx, mitte + oled.getAscent() / 2, t);
+      return;
+    }
+  }
+}
+
+static void oledAnzeigen(int modusJetzt, int auswahlJetzt, int zeigen) {
+  if (!oledDa) return;
+  uint32_t now = millis();
+
+  // Was soll drauf?
+  const char* titel = nullptr;
+  const char* name;
+  bool ausmachen = false;
+  if (zeigen >= 0) {
+    name = namen[zeigen];
+  } else if (modusJetzt == 1) {
+    titel = auswahlJetzt == pauseProj ? "Drücken = stoppen" : "Drücken = starten";
+    name = auswahlJetzt == pauseProj ? "Stopp" : namen[auswahlJetzt];
+  } else if (aktuell != KEINS) {
+    name = namen[aktuell];
+    gestopptSeit = 0;
+  } else {
+    name = "Gestoppt";
+    if (gestopptSeit == 0) gestopptSeit = now;
+    ausmachen = now - gestopptSeit > 20000;
+  }
+  if (aktuell != KEINS || modusJetzt == 1 || zeigen >= 0) gestopptSeit = 0;
+
+  if (ausmachen) {
+    if (oledAn) { oled.setPowerSave(1); oledAn = false; }
+    return;
+  }
+
+  // jede Minute ein paar Pixel weiter
+  static const int8_t WEG[8][2] = {{0, 0}, {2, 0}, {2, 2}, {0, 2}, {-2, 2}, {-2, 0}, {-2, -2}, {0, -2}};
+  int schritt = (now / 60000) % 8;
+  int dx = WEG[schritt][0], dy = WEG[schritt][1];
+
+  uint32_t sig = fnv(2166136261UL, name);
+  sig = fnv(sig, titel ? titel : "");
+  sig ^= (schritt << 24) ^ (brightness << 16);
+  if (oledAn && sig == oledSignatur) return;
+  oledSignatur = sig;
+
+  oled.setContrast(brightness);
+  oled.clearBuffer();
+  if (titel) {
+    oled.setFont(u8g2_font_6x10_tf);
+    oled.drawUTF8((OLED_B - oled.getUTF8Width(titel)) / 2 + dx, 10 + dy, titel);
+    nameZeichnen(name, 14, OLED_H, dx, dy);
+  } else {
+    nameZeichnen(name, 0, OLED_H, dx, dy);
+  }
+  oled.sendBuffer();
+  if (!oledAn) { oled.setPowerSave(0); oledAn = true; }
 }
 
 // ---------------------------------------------------------------- BLE
@@ -529,6 +662,20 @@ static void handleCmd(const Cmd& c) {
       }
       break;
     }
+    case CMD_NAME: {
+      if (c.len < 2 || d[0] >= NUM_PROJ) break;
+      char n[MAX_NAME + 1];
+      int l = min((int)c.len - 2, MAX_NAME);
+      memcpy(n, d + 1, l);
+      n[l] = 0;
+      if (l == 0) snprintf(n, sizeof(n), "Projekt %d", d[0] + 1);
+      if (strcmp(n, namen[d[0]]) != 0) {
+        strlcpy(namen[d[0]], n, sizeof(namen[d[0]]));
+        char key[4] = {'n', (char)('0' + d[0]), 0};
+        prefs.putString(key, namen[d[0]]);
+      }
+      break;
+    }
     case CMD_AUSRICHT:
       if (c.len < 3) break;
       ledStart = d[0] % NUM_LEDS;
@@ -616,6 +763,18 @@ void setup() {
   ring.show();
   memset(pxAlt, 0, sizeof(pxAlt));
 
+  oled.setBusClock(400000);
+  oledDa = oled.begin();
+  if (oledDa) {
+    oled.enableUTF8Print();
+    oled.clearBuffer();
+    oled.setFont(u8g2_font_helvB12_tf);
+    oled.drawUTF8((OLED_B - oled.getUTF8Width("Zeitbuzzer")) / 2, 30, "Zeitbuzzer");
+    oled.setFont(u8g2_font_6x10_tf);
+    oled.drawUTF8((OLED_B - oled.getUTF8Width(FW_VERSION)) / 2, 48, FW_VERSION);
+    oled.sendBuffer();
+  }
+
   encAlt = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
   attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), encIsr, CHANGE);
   attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), encIsr, CHANGE);
@@ -630,5 +789,6 @@ void loop() {
   pumpDump();
   eingaben();
   zeichnen();
+  if (millis() > 1500) oledAnzeigen(modus == AUSWAHL ? 1 : 0, auswahl, zeigeProj);  // erst Startbild
   delay(5);
 }

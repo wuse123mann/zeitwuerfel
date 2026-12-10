@@ -24,6 +24,8 @@ object Buzzer : BleGeraet(
     const val CMD_UPDATE = 0x09
     const val CMD_AKTUELL = 0x0B
     const val CMD_AUSRICHT = 0x0D
+    const val CMD_NAME = 0x0E
+    private const val MAX_NAME = 32
 
     private const val STOPP = 0xFE
     private const val ART_KORREKTUR = 1
@@ -89,6 +91,25 @@ object Buzzer : BleGeraet(
         schreiben(farben)
         befehl(CMD_PAUSE_FACE, einst.pauseSeite)
         befehl(CMD_LIGHT, einst.buzzerHelligkeit)
+        namenSenden()
+    }
+
+    /** Projektnamen fürs Display (UTF-8, auf 32 Byte gekürzt). */
+    fun namenSenden() {
+        if (!bereit || !verbunden) return
+        einst.seiten().forEachIndexed { i, s ->
+            var n = s.name.trim()
+            while (n.toByteArray(Charsets.UTF_8).size > MAX_NAME) n = n.dropLast(1)
+            schreiben(byteArrayOf(CMD_NAME.toByte(), i.toByte()) + n.toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    private val namenSpaeter = Runnable { namenSenden() }
+
+    /** Beim Tippen in der App nicht jeden Buchstaben einzeln schicken. */
+    fun namenSpaeterSenden() {
+        handler.removeCallbacks(namenSpaeter)
+        handler.postDelayed(namenSpaeter, 1_000)
     }
 
     /** Startposition und Richtungen des Rings (zeigt am Buzzer kurz die Auswahl als Vorschau). */

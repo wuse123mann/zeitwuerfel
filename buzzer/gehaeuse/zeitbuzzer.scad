@@ -1,7 +1,7 @@
 // Zeitbuzzer – Gehäuse (OpenSCAD)
 //
 // Ein runder Tischbuzzer: Oben sitzt ein Drehknopf (auf der Achse des Drehgebers), rundherum
-// leuchtet ein Lichtring in der Projektfarbe.
+// leuchtet ein Lichtring in der Projektfarbe. Vorne (abgeflacht) sitzt ein 0,96"-OLED.
 //
 // Teile:
 //   teil = "boden"      – Bodenplatte mit Turm für den Drehgeber (wird von unten eingesetzt),
@@ -28,12 +28,18 @@ gewinde_d   = 7;     // Gewindehals M7 des EC11
 hals_hoehe  = 7;     // so weit ragt der Gewindehals über die Auflagefläche
 esp_l = 22.6;        // ESP32-C3 SuperMini
 esp_b = 18;
+oled_b = 27.6;       // OLED-Modul 0,96" (SSD1306, 128x64): Platine Breite
+oled_h = 28;         //   Höhe (Stiftleiste oben)
+oled_dicke = 4;      //   Glas + Platine + Bauteile hinten
+fenster_b = 25;      // Sichtfenster (größer als die aktive Fläche 21,7 x 10,9)
+fenster_h = 16;
+fenster_versatz = 0; // Fenster höher (+) oder tiefer (−) als die Mitte des Moduls
 
 // ---------------------------------------------------------------- Maße
 w      = 2.4;        // Wandstärke
 t      = 2.4;        // oberer Rand
 bd     = 2.4;        // Boden
-H      = 20;         // Höhe des Gehäuses über dem Boden
+H      = 32;         // Höhe des Gehäuses über dem Boden
 spiel  = 0.25;
 schraube = 2.5;      // Kernloch für M3-Blechschraube
 
@@ -41,6 +47,9 @@ led_r   = (ring_aussen + ring_innen) / 4;   // Mitte der LEDs
 licht_i = led_r - 3;                         // Lichtring innen
 licht_a = led_r + 3;                         // Lichtring außen
 R       = ring_aussen / 2 + 8;               // Außenradius
+front_x = R - 2.5;                           // vorne (−x) flach abgeschnitten
+platte  = 1.2;                               // Wand vor dem Display
+oled_x  = front_x - platte;                  // Vorderseite des Moduls (Abstand zur Mitte)
 knopf_r = licht_i - 1.5;
 flansch = 1.2;                               // Lichtring-Kragen unter dem Rand
 flansch_a = licht_a + 1.4;
@@ -71,8 +80,16 @@ esp_x_ende = sqrt(pow(R - w, 2) - pow(esp_b / 2, 2)) - 0.4;
 
 assert(achslaenge >= 15 && achslaenge <= 20, "Achslänge 15–20 mm (längere Achse kürzen)");
 assert(z_turm - turm_platte - 6.5 > bd, "Turm zu niedrig für den Drehgeber");
+assert(oled_x - oled_dicke >= ring_aussen / 2 + 0.2, "OLED stößt an den LED-Ring");
+assert(oled_h + 0.5 < H - t, "Gehäuse zu niedrig für das OLED");
+assert(2 * sqrt(R * R - front_x * front_x) > oled_b, "Front zu schmal für das OLED");
 
 $fn = 96;
+
+// alles vor der flachen Front weg
+module front_schnitt() {
+  translate([-R - 10, -R - 10, -10]) cube([R + 10 - front_x, 2 * R + 20, 200]);
+}
 
 // ---------------------------------------------------------------- Boden
 module boden() {
@@ -108,22 +125,29 @@ module boden() {
     }
     // Mulden für selbstklebende Gummifüße (Ø 8 mm)
     for (a = fuss_w) rotate(a) translate([R - 9, 0, -0.01]) cylinder(d = 8.6, h = 1, $fn = 32);
+    front_schnitt();
   }
 }
 
 // ---------------------------------------------------------------- Gehäuse
 // Im Ursprung: Unterkante auf dem Boden (z = bd). Profil mit abgerundeter Oberkante.
 module gehaeuse_profil() {
-  // Wand
-  hull() {
-    translate([R - w, 0]) square([w, 0.01]);
-    translate([R - 2, H - 2]) circle(r = 2, $fn = 32);
-    translate([R - w, H - t]) square([0.01, t]);
+  // Wand (innen senkrecht)
+  intersection() {
+    hull() {
+      translate([R - w, 0]) square([w, 0.01]);
+      translate([R - 2, H - 2]) circle(r = 2, $fn = 32);
+      translate([R - w, H - t]) square([0.01, t]);
+    }
+    translate([R - w, 0]) square([w, H]);
   }
-  // oberer Rand bis zum Lichtring
-  hull() {
-    translate([licht_a, H - t]) square([R - 2 - licht_a, t]);
-    translate([R - 2, H - 2]) circle(r = 2, $fn = 32);
+  // oberer Rand bis zum Lichtring (unten flach)
+  intersection() {
+    hull() {
+      translate([licht_a, H - t]) square([R - 2 - licht_a, t]);
+      translate([R - 2, H - 2]) circle(r = 2, $fn = 32);
+    }
+    translate([licht_a, H - t]) square([R, t]);
   }
 }
 
@@ -133,6 +157,9 @@ module gehaeuse() {
       rotate_extrude($fn = 128) gehaeuse_profil();
       // Schraubdome
       for (a = schraub_w) rotate(a) translate([schraub_r, 0, 0]) cylinder(r = 3, h = H - 0.5, $fn = 32);
+      // Verstärkung hinter der flachen Front (hier sitzt das OLED)
+      fb = sqrt(R * R - front_x * front_x);
+      translate([-front_x - 0.01, -fb, 0]) cube([front_x - 34.5, 2 * fb, H - t + 0.01]);
     }
     for (a = schraub_w) rotate(a) translate([schraub_r, 0, -1]) cylinder(d = schraube, h = 13, $fn = 24);
     // Öffnung für den USB-C-Stecker (unten offen, Stecker muss mit Knickschutz hinein)
@@ -140,6 +167,16 @@ module gehaeuse() {
       translate([R - w - 1, -6.25, -1]) cube([w + 2, 12.5, 1]);
       for (s = [-1, 1]) translate([R - w - 1, s * (6.25 - 2), z_usb - bd + 3.5 - 2])
         rotate([0, 90, 0]) cylinder(r = 2, h = w + 2, $fn = 24);
+    }
+    front_schnitt();
+    // Tasche für das OLED-Modul (wird von innen eingesetzt, steht auf dem Boden)
+    translate([-oled_x, -oled_b / 2 - spiel, -1]) cube([oled_x, oled_b + 2 * spiel, oled_h + 0.5 + 1]);
+    // Sichtfenster, außen angefast
+    fz = oled_h / 2 + fenster_versatz;
+    hull() {
+      translate([-oled_x - 0.01, -fenster_b / 2, fz - fenster_h / 2]) cube([0.02, fenster_b, fenster_h]);
+      translate([-front_x - 0.5, -fenster_b / 2 - platte - 0.5, fz - fenster_h / 2 - platte - 0.5])
+        cube([0.02, fenster_b + 2 * platte + 1, fenster_h + 2 * platte + 1]);
     }
   }
 }
@@ -198,6 +235,12 @@ module led_ring_attrappe() {
   for (i = [0 : 23]) rotate(i * 15) color("white") translate([led_r - 2.5, -2.5, z_platine + ring_dicke]) cube([5, 5, led_hoehe]);
 }
 
+module oled_attrappe() {
+  color("#123") translate([-oled_x, -oled_b / 2, bd]) cube([oled_dicke, oled_b, oled_h]);
+  color("#000") translate([-oled_x - 0.01, -fenster_b / 2, bd + oled_h / 2 + fenster_versatz - fenster_h / 2])
+    cube([0.02, fenster_b, fenster_h]);
+}
+
 module ec11_attrappe() {
   color("#888") translate([-6, -6, z_turm - turm_platte - 6.5]) cube([12, 12, 6.5]);
   color("#ccc") translate([0, 0, z_turm - turm_platte]) cylinder(d = gewinde_d, h = hals_hoehe);
@@ -218,6 +261,7 @@ else if (teil == "schnitt") {
       color("#444") translate([0, 0, z_schuerze]) knopf();
       led_ring_attrappe();
       ec11_attrappe();
+      oled_attrappe();
     }
     translate([-100, 0, -1]) cube([200, 100, 100]);
   }
@@ -229,6 +273,7 @@ else {
   color("#444") translate([0, 0, z_schuerze]) knopf();
   led_ring_attrappe();
   ec11_attrappe();
+  oled_attrappe();
 }
 
 echo(str("Durchmesser ", 2 * R, " mm, Höhe gesamt ", z_knopf_oben, " mm, Knopf Ø ", 2 * knopf_r,

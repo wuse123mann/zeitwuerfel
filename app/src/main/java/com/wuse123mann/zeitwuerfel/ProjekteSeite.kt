@@ -86,6 +86,7 @@ fun ProjekteSeite(einst: Einstellungen) {
                         onValueChange = {
                             seiten[i] = s.copy(name = it)
                             einst.speichereSeite(i, seiten[i])
+                            Buzzer.namenSpaeterSenden()
                         },
                         label = { Text("Projektname") },
                         singleLine = true,

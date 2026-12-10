@@ -1,7 +1,7 @@
 # Zeitbuzzer
 
 Ein timeBuzzer-Nachbau für die Zeitwürfel-App: ein runder Drehknopf für den Schreibtisch mit
-Lichtring. Er nutzt **dieselben sechs Projekte** wie der Würfel, und alle Zeiten landen in derselben
+Lichtring und einem kleinen Display vorne, das den Namen des laufenden Projekts zeigt. Er nutzt **dieselben sechs Projekte** wie der Würfel, und alle Zeiten landen in derselben
 App. Würfel und Buzzer können gleichzeitig verbunden sein, es zählt immer der letzte Wechsel.
 
 ![Zeitbuzzer](../docs/zeitbuzzer.png)
@@ -20,16 +20,18 @@ gehaeuse/   Gehäuse für den 3D-Drucker (OpenSCAD, STL kommen fertig aus dem Re
 | **Kurz drücken ohne Auswahl** | läuft etwas, wird gestoppt; sonst geht das zuletzt gelaufene Projekt weiter. |
 | **Lang drücken (1 s) in der Auswahl** | **Korrektur**: Die Zeit seit dem letzten Wechsel gehört zum gewählten Projekt, ohne neuen Startzeitpunkt. Praktisch, wenn du vergessen hast umzuschalten. Der Ring blinkt dreimal. |
 | **Ring leuchtet** | in der Farbe des laufenden Projekts. Aus heißt: gestoppt. |
+| **Display** | zeigt den Namen des laufenden Projekts, beim Drehen den des gewählten. Gestoppt steht kurz „Gestoppt“ da, dann geht es aus. Die Namen kommen aus der App. |
 
 Egal ob du am Würfel drehst, am Buzzer drückst oder in der App etwas korrigierst: Die App schickt
 den Stand an den Buzzer, der Ring zeigt also immer, was gerade zählt. Ist das Handy nicht in der Nähe,
 merkt sich der Buzzer bis zu 300 Wechsel und schickt sie beim nächsten Verbinden.
 
-## Teileliste (ca. 10–15 €)
+## Teileliste (ca. 15–20 €)
 
 | Teil | Hinweis |
 |---|---|
 | ESP32-C3 SuperMini | wie im Würfel, Bluetooth LE, USB-C |
+| **OLED 0,96" 128×64, SSD1306, I²C** (4 Pins: GND VCC SCL SDA) | Platine ca. 27,5 × 28 mm. Weiß oder blau, egal. **Nicht** die 1,3"-Variante (SH1106). |
 | Drehgeber **EC11 mit Taster**, 20 Rasten | **Achse 20 mm, D-Form (abgeflacht)**, Gewindehals M7 mit Mutter. 15 mm geht auch (dann `achslaenge = 15` im SCAD). Längere Achse auf 20 mm kürzen. |
 | LED-Ring mit **24× WS2812B** | Außen Ø 66 mm, innen Ø 52,5 mm (Adafruit-Maß). Andere Maße: `ring_aussen`/`ring_innen` im SCAD anpassen. |
 | Widerstand 330 Ω | in die Datenleitung |
@@ -50,8 +52,15 @@ Der Ring ist in der Firmware auf etwa 400 mA begrenzt, jeder USB-Anschluss reich
 | **GPIO3** | Drehgeber **A** (äußerer Pin der Dreierreihe) |
 | **GPIO4** | Drehgeber **B** (anderer äußerer Pin) |
 | **GPIO5** | zweiter Pin vom Taster (die Zweierreihe auf der anderen Seite) |
+| **3V3** | OLED VCC |
+| **GND** | OLED GND |
+| **GPIO6** | OLED SDA |
+| **GPIO7** | OLED SCL |
 
-Pull-ups braucht es keine, die Firmware schaltet die internen ein. Ob A und B vertauscht sind,
+Pull-ups braucht es keine: Die Firmware schaltet sie für den Drehgeber ein, das OLED hat eigene.
+Am OLED die Kabel direkt anlöten, ohne Stiftleiste. Hinter dem Modul ist nur wenig Platz.
+
+Ob A und B vertauscht sind,
 ist egal: Die Drehrichtung lässt sich in der App umdrehen.
 
 Flackern die LEDs oder zeigen sie falsche Farben, ist das 3,3-V-Datensignal für 5 V zu knapp. Dann
@@ -68,7 +77,8 @@ Aus dem Release `zeitbuzzer-gehaeuse-stl.zip` laden (oder `gehaeuse/zeitbuzzer.s
 * **knopf.stl** in Schwarz oder einer Farbe nach Wahl. Die D-Bohrung soll stramm sitzen. Ist sie zu
   locker, einen Streifen Klebeband um die Achse legen.
 
-Fertig: Ø 82 mm, 38 mm hoch, Knopf Ø 50 mm.
+Fertig: Ø 82 mm, 50 mm hoch, Knopf Ø 50 mm. Vorne ist das Gehäuse abgeflacht, dort sitzt das Display.
+Liegt die Anzeige nicht mittig im Fenster, `fenster_versatz` im SCAD anpassen.
 
 ## Zusammenbauen
 
@@ -78,11 +88,13 @@ Fertig: Ø 82 mm, 38 mm hoch, Knopf Ø 50 mm.
 3. **LED-Ring** mit den LEDs nach oben auf die drei Stützen kleben (Heißkleber). Die Lötpunkte auf
    der Rückseite zwischen zwei Stützen drehen.
 4. Verdrahten wie oben. Die Kabel vom Drehgeber gehen durch die Fenster im Turm.
-5. **Lichtring** von innen mit dem Kragen nach unten in die Öffnung des Gehäuses setzen und rundum mit
+5. **OLED** von innen in die Tasche hinter dem Fenster stellen, Glas nach vorne, Anschlüsse oben.
+   Es steht auf dem Boden. Mit zwei Tropfen Heißkleber an den Seiten fixieren.
+6. **Lichtring** von innen mit dem Kragen nach unten in die Öffnung des Gehäuses setzen und rundum mit
    ein paar Tropfen Sekundenkleber fixieren.
-6. Gehäuse aufsetzen (USB-Öffnung über der Buchse), von unten mit den drei Schrauben festziehen,
+7. Gehäuse aufsetzen (USB-Öffnung über der Buchse), von unten mit den drei Schrauben festziehen,
    Gummifüße in die Mulden kleben.
-7. **Knopf** auf die Achse drücken, bis sie innen anstößt.
+8. **Knopf** auf die Achse drücken, bis sie innen anstößt.
 
 ## Firmware aufspielen
 
@@ -92,7 +104,7 @@ Erstes Mal per USB-C:
   `zeitbuzzer-firmware-komplett.bin` aus dem Release an Adresse **0x0** flashen.
 * **Mit PlatformIO:** `cd buzzer/firmware && pio run -t upload`
 
-Nach dem Einschalten läuft einmal ein Farbkreis um den Ring.
+Nach dem Einschalten läuft einmal ein Farbkreis um den Ring, das Display zeigt kurz „Zeitbuzzer“.
 
 Später geht's ohne Aufschrauben: App → Geräte → Zeitbuzzer → *Firmware-Update per WLAN*. Der Buzzer
 öffnet das WLAN „Zeitbuzzer-Update“ (Passwort `zeitbuzzer`) und blinkt blau. Dann im Browser
@@ -117,5 +129,5 @@ Service `7a3e1001-2f5d-4c1b-9b0e-5a7c3e9d0001`, Gerätename `Zeitbuzzer`
 |---|---|---|
 | Zustand | `…1002` read/notify | laufendes Projekt (0–5, 255 = keins), letztes Projekt, Uhr gültig |
 | Ereignis | `…1003` notify | seq (u32), Unix-Zeit (u32), Projekt (u8, `FE` = Stopp), Art (u8: 0 Wechsel, 1 Korrektur) |
-| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Pause-Projekt · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) |
+| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Pause-Projekt · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) · `0E` Projektname (u8 Projekt, UTF-8, max. 32 Byte) |
 | Info | `…1005` read | Firmware-Version |
