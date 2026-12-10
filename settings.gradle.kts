@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Zeitwuerfel"
+rootProject.name = "Zeitbuzzer"
 include(":app")

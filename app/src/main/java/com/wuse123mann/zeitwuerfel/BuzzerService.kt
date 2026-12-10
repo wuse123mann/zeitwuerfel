@@ -19,11 +19,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** Hält die Verbindung zu Würfel und Buzzer auch im Hintergrund. */
-class WuerfelService : Service() {
+/** Hält die Verbindung zum Buzzer auch im Hintergrund. */
+class BuzzerService : Service() {
 
     companion object {
-        private const val KANAL = "wuerfel"
+        private const val KANAL = "buzzer"
         private const val NR = 1
 
         fun darfStarten(c: Context) =
@@ -31,7 +31,7 @@ class WuerfelService : Service() {
                 c.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
 
         fun starten(c: Context) {
-            if (darfStarten(c)) c.startForegroundService(Intent(c, WuerfelService::class.java))
+            if (darfStarten(c)) c.startForegroundService(Intent(c, BuzzerService::class.java))
         }
     }
 
@@ -46,15 +46,14 @@ class WuerfelService : Service() {
             NotificationChannel(KANAL, "Laufendes Projekt", NotificationManager.IMPORTANCE_LOW)
         )
         startForeground(NR, benachrichtigung(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        Verbindung.start(this)
-        if (Einstellungen(this).buzzerAktiv) Buzzer.start(this)
+        Buzzer.start(this)
         val db = Datenbank.von(this)
         scope.launch {
-            combine(Verbindung.status, Buzzer.status, db.version) { _, _, _ -> }.collect {
+            combine(Buzzer.status, db.version) { _, _ -> }.collect {
                 nm.notify(NR, benachrichtigung())
             }
         }
-        // Jede Änderung (Würfel, Buzzer oder in der App bearbeitet) zeigt der Buzzer-Ring an
+        // Jede Änderung (am Buzzer oder in der App bearbeitet) zeigt der Buzzer an
         scope.launch {
             db.version.collect { Buzzer.aktuellSenden() }
         }
@@ -64,26 +63,21 @@ class WuerfelService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        Verbindung.stopp()
         Buzzer.stopp()
         super.onDestroy()
     }
 
     private fun benachrichtigung(): Notification {
         val letztes = Datenbank.von(this).letztes()
-        val status = Verbindung.status.value
-        val buzzer = Buzzer.status.value
+        val status = Buzzer.status.value
         val oeffnen = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val b = Notification.Builder(this, KANAL)
-            .setSmallIcon(R.drawable.ic_stat_wuerfel)
+            .setSmallIcon(R.drawable.ic_stat_buzzer)
             .setContentIntent(oeffnen)
             .setOngoing(true)
-            .setSubText(
-                "Würfel: " + status.zustand.text + (if (status.akku >= 0) " · Akku ${status.akku} %" else "") +
-                    if (buzzer.zustand == Zustand.VERBUNDEN) " · Buzzer verbunden" else ""
-            )
+            .setSubText("Buzzer: " + status.zustand.text)
         if (letztes != null && !letztes.pause) {
             b.setContentTitle(letztes.projekt)
                 .setColor(letztes.farbe)
@@ -91,7 +85,7 @@ class WuerfelService : Service() {
                 .setShowWhen(true)
                 .setUsesChronometer(true)
         } else {
-            b.setContentTitle(if (letztes == null) "Zeitwürfel" else "Pause")
+            b.setContentTitle(if (letztes == null) "Zeitbuzzer" else "Gestoppt")
                 .setShowWhen(false)
         }
         return b.build()
@@ -100,6 +94,6 @@ class WuerfelService : Service() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        WuerfelService.starten(context)
+        BuzzerService.starten(context)
     }
 }

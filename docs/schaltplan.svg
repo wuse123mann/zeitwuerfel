@@ -1,196 +1,75 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1010 890" width="1010" height="890" font-family="Liberation Sans, Arial, Helvetica, sans-serif">
-  <rect width="1010" height="890" fill="#ffffff"/>
-  <text x="30" y="36" font-size="22" font-weight="bold" fill="#222">Zeitwürfel – Schaltplan</text>
-  <text x="30" y="58" font-size="13" fill="#666">Punkte = verbunden. Kreuzende Linien ohne Punkt gibt es keine.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="580" viewBox="0 0 760 580" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="760" height="580" fill="#ffffff"/>
+  <text x="40" y="26" font-size="16" font-weight="bold" fill="#222">Zeitbuzzer – Schaltplan</text>
 
-  <!-- ========== Akku ========== -->
-  <rect x="150" y="80" width="140" height="50" rx="6" fill="#fff6e0" stroke="#333" stroke-width="1.5"/>
-  <text x="220" y="101" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">LiPo-Akku</text>
-  <text x="220" y="119" font-size="11" text-anchor="middle" fill="#555">503450 · 3,7 V · 1000 mAh</text>
-  <line x1="190" y1="130" x2="190" y2="180" stroke="#d32f2f" stroke-width="3"/>
-  <line x1="250" y1="130" x2="250" y2="180" stroke="#222" stroke-width="3"/>
-  <text x="183" y="150" font-size="12" text-anchor="end" fill="#d32f2f">rot +</text>
-  <text x="257" y="150" font-size="12" fill="#222">schwarz −</text>
+  <!-- ESP32 -->
+  <rect x="40" y="44" width="200" height="470" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+  <text x="140" y="70" text-anchor="middle" font-weight="bold" fill="#3C3489">ESP32-C3 SuperMini</text>
+  <text x="140" y="88" text-anchor="middle" fill="#534AB7" font-size="12">Strom über USB-C (hinten)</text>
+  <g fill="#3C3489" text-anchor="end">
+    <text x="230" y="114">5V</text><text x="230" y="154">GND</text><text x="230" y="204">GPIO10</text>
+    <text x="230" y="264">3V3</text><text x="230" y="294">GPIO6</text><text x="230" y="324">GPIO7</text>
+    <text x="230" y="384">GPIO3</text><text x="230" y="414">GPIO4</text><text x="230" y="444">GPIO5</text>
+  </g>
 
-  <!-- ========== TP4056 ========== -->
-  <rect x="150" y="180" width="140" height="110" rx="6" fill="#e8f0fe" stroke="#333" stroke-width="1.5"/>
-  <rect x="134" y="213" width="16" height="42" rx="3" fill="#bbb" stroke="#333"/>
-  <text x="128" y="238" font-size="12" text-anchor="end" fill="#444">USB-C</text>
-  <text x="212" y="246" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">TP4056</text>
-  <text x="200" y="276" font-size="11" text-anchor="middle" fill="#555">mit Schutz</text>
-  <text x="190" y="196" font-size="11" text-anchor="middle" fill="#222">B+</text>
-  <text x="250" y="196" font-size="11" text-anchor="middle" fill="#222">B−</text>
-  <text x="284" y="224" font-size="11" text-anchor="end" fill="#222">OUT+</text>
-  <text x="284" y="260" font-size="11" text-anchor="end" fill="#222">OUT−</text>
-  <!-- OUT+ zum 5V-Pin -->
-  <line x1="290" y1="220" x2="440" y2="220" stroke="#d32f2f" stroke-width="3"/>
-  <text x="340" y="212" font-size="12" font-weight="bold" fill="#d32f2f">AKKU+</text>
-  <!-- OUT- auf Masse -->
-  <line x1="290" y1="256" x2="312" y2="256" stroke="#222" stroke-width="3"/>
-  <g stroke="#222" stroke-width="2.5"><line x1="312" y1="246" x2="312" y2="266"/><line x1="317" y1="250" x2="317" y2="262"/><line x1="322" y1="254" x2="322" y2="258"/></g>
+  <!-- LED-Ring -->
+  <rect x="520" y="84" width="200" height="140" rx="8" fill="#E1F5EE" stroke="#0F6E56"/>
+  <g fill="#085041"><text x="530" y="114">5V</text><text x="530" y="154">GND</text><text x="530" y="204">DIN</text></g>
+  <text x="650" y="150" text-anchor="middle" font-weight="bold" fill="#085041">LED-Ring</text>
+  <text x="650" y="168" text-anchor="middle" font-size="12" fill="#0F6E56">24× WS2812B</text>
 
-  <!-- ========== ESP32-C3 SuperMini ========== -->
-  <rect x="505" y="166" width="50" height="14" rx="3" fill="#bbb" stroke="#333"/>
-  <text x="530" y="160" font-size="11" text-anchor="middle" fill="#444">USB-C</text>
-  <rect x="440" y="180" width="180" height="350" rx="8" fill="#eef7ee" stroke="#333" stroke-width="1.5"/>
-  <text x="530" y="522" font-size="13" font-weight="bold" text-anchor="middle" fill="#222">ESP32-C3</text>
-  <text x="530" y="506" font-size="11" text-anchor="middle" fill="#555">SuperMini (Draufsicht)</text>
+  <!-- OLED -->
+  <rect x="520" y="244" width="200" height="110" rx="8" fill="#E1F5EE" stroke="#0F6E56"/>
+  <g fill="#085041"><text x="530" y="264">VCC</text><text x="530" y="294">SDA</text><text x="530" y="324">SCL</text><text x="530" y="344">GND</text></g>
+  <text x="650" y="290" text-anchor="middle" font-weight="bold" fill="#085041">OLED 0,96"</text>
+  <text x="650" y="308" text-anchor="middle" font-size="12" fill="#0F6E56">SSD1306, I²C</text>
+
+  <!-- EC11 -->
+  <rect x="520" y="366" width="200" height="140" rx="8" fill="#E1F5EE" stroke="#0F6E56"/>
+  <g fill="#085041"><text x="530" y="384">A</text><text x="530" y="414">B</text><text x="530" y="444">Taster</text><text x="530" y="469">C</text><text x="530" y="494">Taster</text></g>
+  <text x="655" y="430" text-anchor="middle" font-weight="bold" fill="#085041">EC11</text>
+  <text x="655" y="448" text-anchor="middle" font-size="12" fill="#0F6E56">Drehgeber</text>
+
+  <!-- 5V / GND -->
+  <line x1="240" y1="110" x2="520" y2="110" stroke="#E24B4A" stroke-width="2"/>
+  <line x1="240" y1="150" x2="520" y2="150" stroke="#5F5E5A" stroke-width="2"/>
+  <!-- Elko -->
+  <line x1="450" y1="110" x2="450" y2="124" stroke="#E24B4A" stroke-width="2"/>
+  <line x1="438" y1="124" x2="462" y2="124" stroke="#222" stroke-width="2"/>
+  <line x1="438" y1="133" x2="462" y2="133" stroke="#222" stroke-width="4"/>
+  <line x1="450" y1="135" x2="450" y2="150" stroke="#5F5E5A" stroke-width="2"/>
+  <circle cx="450" cy="110" r="3.5" fill="#E24B4A"/><circle cx="450" cy="150" r="3.5" fill="#5F5E5A"/>
+  <text x="466" y="122" fill="#222" font-size="12">+</text>
+  <text x="430" y="134" text-anchor="end" fill="#222" font-size="12">Elko 470 µF</text>
+  <!-- Daten mit 330 Ω -->
+  <line x1="240" y1="200" x2="340" y2="200" stroke="#1D9E75" stroke-width="2"/>
+  <rect x="340" y="191" width="54" height="18" rx="2" fill="#fff" stroke="#222" stroke-width="1.5"/>
+  <text x="367" y="184" text-anchor="middle" fill="#222" font-size="12">330 Ω</text>
+  <line x1="394" y1="200" x2="520" y2="200" stroke="#1D9E75" stroke-width="2"/>
+
+  <!-- OLED -->
+  <line x1="240" y1="260" x2="520" y2="260" stroke="#BA7517" stroke-width="2"/>
+  <line x1="240" y1="290" x2="520" y2="290" stroke="#1D9E75" stroke-width="2"/>
+  <line x1="240" y1="320" x2="520" y2="320" stroke="#1D9E75" stroke-width="2"/>
+  <path d="M520 340 H490 V352" fill="none" stroke="#5F5E5A" stroke-width="2"/>
+  <g stroke="#5F5E5A" stroke-width="2"><line x1="478" y1="352" x2="502" y2="352"/><line x1="483" y1="357" x2="497" y2="357"/><line x1="488" y1="362" x2="492" y2="362"/></g>
+  <text x="472" y="358" text-anchor="end" fill="#5F5E5A" font-size="12">GND</text>
+
+  <!-- Drehgeber -->
+  <line x1="240" y1="380" x2="520" y2="380" stroke="#1D9E75" stroke-width="2"/>
+  <line x1="240" y1="410" x2="520" y2="410" stroke="#1D9E75" stroke-width="2"/>
+  <line x1="240" y1="440" x2="520" y2="440" stroke="#1D9E75" stroke-width="2"/>
+  <path d="M520 465 H480 V502" fill="none" stroke="#5F5E5A" stroke-width="2"/>
+  <line x1="520" y1="490" x2="480" y2="490" stroke="#5F5E5A" stroke-width="2"/>
+  <circle cx="480" cy="490" r="3.5" fill="#5F5E5A"/>
+  <g stroke="#5F5E5A" stroke-width="2"><line x1="468" y1="502" x2="492" y2="502"/><line x1="473" y1="507" x2="487" y2="507"/><line x1="478" y1="512" x2="482" y2="512"/></g>
+  <text x="462" y="508" text-anchor="end" fill="#5F5E5A" font-size="12">GND</text>
+
+  <!-- Legende -->
   <g font-size="12" fill="#222">
-    <text x="448" y="224">5V</text><text x="448" y="260">GND</text><text x="448" y="296">3V3</text>
-    <text x="448" y="332">GPIO4</text><text x="448" y="368" fill="#aaa">GPIO3</text><text x="448" y="404" fill="#aaa">GPIO2</text>
-    <text x="448" y="440">GPIO1</text><text x="448" y="476" fill="#aaa">GPIO0</text>
-    <text x="612" y="224" text-anchor="end">GPIO5</text><text x="612" y="260" text-anchor="end">GPIO6</text>
-    <text x="612" y="296" text-anchor="end">GPIO7</text><text x="612" y="332" text-anchor="end" fill="#aaa">GPIO8</text>
-    <text x="612" y="368" text-anchor="end" fill="#aaa">GPIO9</text><text x="612" y="404" text-anchor="end">GPIO10</text>
-    <text x="612" y="440" text-anchor="end" fill="#aaa">GPIO20</text><text x="612" y="476" text-anchor="end" fill="#aaa">GPIO21</text>
-  </g>
-  <!-- ESP GND -->
-  <line x1="440" y1="256" x2="420" y2="256" stroke="#222" stroke-width="3"/>
-  <g stroke="#222" stroke-width="2.5"><line x1="420" y1="246" x2="420" y2="266"/><line x1="415" y1="250" x2="415" y2="262"/><line x1="410" y1="254" x2="410" y2="258"/></g>
-
-  <!-- ========== 3V3 → MOSFET Source, Pull-up ========== -->
-  <polyline points="440,292 270,292 270,316" fill="none" stroke="#ef8a00" stroke-width="3"/>
-  <text x="388" y="286" font-size="12" font-weight="bold" fill="#ef8a00">3V3</text>
-  <circle cx="370" cy="292" r="4.5" fill="#ef8a00"/>
-  <line x1="370" y1="292" x2="370" y2="328" stroke="#ef8a00" stroke-width="2"/>
-  <rect x="363" y="297" width="14" height="26" fill="#fff" stroke="#333" stroke-width="1.5"/>
-  <text x="383" y="315" font-size="11" fill="#333">10k</text>
-  <!-- Gate -->
-  <line x1="320" y1="328" x2="440" y2="328" stroke="#1565c0" stroke-width="3"/>
-  <circle cx="370" cy="328" r="4.5" fill="#1565c0"/>
-
-  <!-- AO3401 -->
-  <rect x="220" y="316" width="100" height="64" rx="6" fill="#f3e5f5" stroke="#333" stroke-width="1.5"/>
-  <text x="262" y="346" font-size="13" font-weight="bold" text-anchor="middle" fill="#222">AO3401</text>
-  <text x="262" y="362" font-size="10" text-anchor="middle" fill="#555">P-MOSFET</text>
-  <text x="276" y="330" font-size="10" fill="#222">S</text>
-  <text x="312" y="332" font-size="10" text-anchor="end" fill="#222">G</text>
-  <text x="276" y="376" font-size="10" fill="#222">D</text>
-  <!-- Drain → LED-Versorgung -->
-  <polyline points="270,380 270,400 120,400 120,600" fill="none" stroke="#8e24aa" stroke-width="3"/>
-  <text x="128" y="470" font-size="12" font-weight="bold" fill="#8e24aa">LED +</text>
-  <text x="128" y="486" font-size="11" fill="#8e24aa">(geschaltet)</text>
-
-  <!-- ========== Spannungsteiler ========== -->
-  <line x1="440" y1="436" x2="390" y2="436" stroke="#1565c0" stroke-width="3"/>
-  <circle cx="390" cy="436" r="4.5" fill="#1565c0"/>
-  <line x1="390" y1="436" x2="300" y2="436" stroke="#d32f2f" stroke-width="2"/>
-  <rect x="320" y="429" width="44" height="14" fill="#fff" stroke="#333" stroke-width="1.5"/>
-  <text x="342" y="424" font-size="11" text-anchor="middle" fill="#333">100k</text>
-  <path d="M300,426 L252,426 L242,436 L252,446 L300,446 Z" fill="#fde0e0" stroke="#d32f2f" stroke-width="1.5"/>
-  <text x="273" y="440" font-size="11" font-weight="bold" text-anchor="middle" fill="#d32f2f">AKKU+</text>
-  <line x1="390" y1="436" x2="390" y2="510" stroke="#222" stroke-width="2"/>
-  <rect x="383" y="455" width="14" height="36" fill="#fff" stroke="#333" stroke-width="1.5"/>
-  <text x="403" y="477" font-size="11" fill="#333">100k</text>
-  <g stroke="#222" stroke-width="2.5"><line x1="380" y1="510" x2="400" y2="510"/><line x1="384" y1="515" x2="396" y2="515"/><line x1="388" y1="520" x2="392" y2="520"/></g>
-
-  <!-- ========== MPU6050 ========== -->
-  <rect x="760" y="164" width="196" height="292" rx="8" fill="#e0f7fa" stroke="#333" stroke-width="1.5"/>
-  <text x="904" y="276" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">MPU6050</text>
-  <text x="904" y="292" font-size="11" text-anchor="middle" fill="#555">GY-521</text>
-  <g font-size="12" fill="#222">
-    <text x="768" y="188">INT</text><text x="768" y="224" fill="#aaa">AD0 (frei)</text>
-    <text x="768" y="260" fill="#aaa">XCL (frei)</text>
-    <text x="768" y="332">SDA</text><text x="768" y="368">SCL</text>
-    <text x="768" y="404">GND</text><text x="768" y="440">VCC</text>
-  </g>
-  <text x="768" y="296" font-size="12" fill="#aaa">XDA (frei)</text>
-  <!-- INT → GPIO5 -->
-  <polyline points="620,220 710,220 710,184 760,184" fill="none" stroke="#1565c0" stroke-width="3"/>
-  <!-- SDA ← GPIO6 -->
-  <polyline points="620,256 690,256 690,328 760,328" fill="none" stroke="#1565c0" stroke-width="3"/>
-  <!-- SCL ← GPIO7 -->
-  <polyline points="620,292 670,292 670,364 760,364" fill="none" stroke="#1565c0" stroke-width="3"/>
-  <!-- MPU GND -->
-  <line x1="760" y1="400" x2="745" y2="400" stroke="#222" stroke-width="3"/>
-  <g stroke="#222" stroke-width="2.5"><line x1="745" y1="390" x2="745" y2="410"/><line x1="740" y1="394" x2="740" y2="406"/><line x1="735" y1="398" x2="735" y2="402"/></g>
-  <!-- MPU VCC = 3V3 -->
-  <line x1="760" y1="436" x2="744" y2="436" stroke="#ef8a00" stroke-width="3"/>
-  <path d="M744,426 L700,426 L690,436 L700,446 L744,446 Z" fill="#fff0d9" stroke="#ef8a00" stroke-width="1.5"/>
-  <text x="719" y="440" font-size="11" font-weight="bold" text-anchor="middle" fill="#ef8a00">3V3</text>
-
-  <!-- ========== Datenleitung GPIO10 → LED 1 ========== -->
-  <polyline points="620,400 655,400 655,560 970,560 970,672 950,672" fill="none" stroke="#1565c0" stroke-width="3"/>
-  <rect x="780" y="553" width="44" height="14" fill="#fff" stroke="#333" stroke-width="1.5"/>
-  <text x="802" y="547" font-size="11" text-anchor="middle" fill="#333">330 Ω</text>
-
-  <!-- ========== LED-Versorgung und Masse ========== -->
-  <line x1="120" y1="600" x2="870" y2="600" stroke="#8e24aa" stroke-width="3"/>
-  <line x1="190" y1="730" x2="940" y2="730" stroke="#222" stroke-width="3"/>
-  <line x1="940" y1="730" x2="940" y2="750" stroke="#222" stroke-width="3"/>
-  <g stroke="#222" stroke-width="2.5"><line x1="930" y1="750" x2="950" y2="750"/><line x1="934" y1="755" x2="946" y2="755"/><line x1="938" y1="760" x2="942" y2="760"/></g>
-
-  <!-- LEDs: LED 1 rechts, Kette läuft nach links -->
-  <g font-size="11" fill="#222">
-    <!-- LED 1 x=840 -->
-    <rect x="840" y="620" width="110" height="80" rx="6" fill="#fffde7" stroke="#333" stroke-width="1.5"/>
-    <text x="895" y="656" font-size="13" font-weight="bold" text-anchor="middle">LED 1</text>
-    <text x="944" y="676" text-anchor="end">DIN</text><text x="846" y="676">DOUT</text>
-    <text x="870" y="634" text-anchor="middle">5V</text><text x="920" y="696" text-anchor="middle">GND</text>
-    <!-- LED 2 x=694 -->
-    <rect x="694" y="620" width="110" height="80" rx="6" fill="#fffde7" stroke="#333" stroke-width="1.5"/>
-    <text x="749" y="656" font-size="13" font-weight="bold" text-anchor="middle">LED 2</text>
-    <text x="798" y="676" text-anchor="end">DIN</text><text x="700" y="676">DOUT</text>
-    <text x="724" y="634" text-anchor="middle">5V</text><text x="774" y="696" text-anchor="middle">GND</text>
-    <!-- LED 3 x=548 -->
-    <rect x="548" y="620" width="110" height="80" rx="6" fill="#fffde7" stroke="#333" stroke-width="1.5"/>
-    <text x="603" y="656" font-size="13" font-weight="bold" text-anchor="middle">LED 3</text>
-    <text x="652" y="676" text-anchor="end">DIN</text><text x="554" y="676">DOUT</text>
-    <text x="578" y="634" text-anchor="middle">5V</text><text x="628" y="696" text-anchor="middle">GND</text>
-    <!-- LED 4 x=402 -->
-    <rect x="402" y="620" width="110" height="80" rx="6" fill="#fffde7" stroke="#333" stroke-width="1.5"/>
-    <text x="457" y="656" font-size="13" font-weight="bold" text-anchor="middle">LED 4</text>
-    <text x="506" y="676" text-anchor="end">DIN</text><text x="408" y="676">DOUT</text>
-    <text x="432" y="634" text-anchor="middle">5V</text><text x="482" y="696" text-anchor="middle">GND</text>
-    <!-- LED 5 x=256 -->
-    <rect x="256" y="620" width="110" height="80" rx="6" fill="#fffde7" stroke="#333" stroke-width="1.5"/>
-    <text x="311" y="656" font-size="13" font-weight="bold" text-anchor="middle">LED 5</text>
-    <text x="360" y="676" text-anchor="end">DIN</text><text x="262" y="676">DOUT</text>
-    <text x="286" y="634" text-anchor="middle">5V</text><text x="336" y="696" text-anchor="middle">GND</text>
-    <!-- LED 6 x=110 -->
-    <rect x="110" y="620" width="110" height="80" rx="6" fill="#fffde7" stroke="#333" stroke-width="1.5"/>
-    <text x="165" y="656" font-size="13" font-weight="bold" text-anchor="middle">LED 6</text>
-    <text x="214" y="676" text-anchor="end">DIN</text><text x="116" y="676" fill="#aaa">DOUT (frei)</text>
-    <text x="140" y="634" text-anchor="middle">5V</text><text x="190" y="696" text-anchor="middle">GND</text>
-  </g>
-  <!-- DOUT → DIN -->
-  <g stroke="#1565c0" stroke-width="3">
-    <line x1="840" y1="672" x2="804" y2="672"/><line x1="694" y1="672" x2="658" y2="672"/>
-    <line x1="548" y1="672" x2="512" y2="672"/><line x1="402" y1="672" x2="366" y2="672"/>
-    <line x1="256" y1="672" x2="220" y2="672"/>
-  </g>
-  <!-- 5V-Abgriffe -->
-  <g stroke="#8e24aa" stroke-width="3">
-    <line x1="870" y1="600" x2="870" y2="620"/><line x1="724" y1="600" x2="724" y2="620"/>
-    <line x1="578" y1="600" x2="578" y2="620"/><line x1="432" y1="600" x2="432" y2="620"/>
-    <line x1="286" y1="600" x2="286" y2="620"/><line x1="140" y1="600" x2="140" y2="620"/>
-  </g>
-  <g fill="#8e24aa">
-    <circle cx="724" cy="600" r="4.5"/><circle cx="578" cy="600" r="4.5"/><circle cx="432" cy="600" r="4.5"/>
-    <circle cx="286" cy="600" r="4.5"/><circle cx="140" cy="600" r="4.5"/>
-  </g>
-  <!-- GND-Abgriffe -->
-  <g stroke="#222" stroke-width="3">
-    <line x1="920" y1="700" x2="920" y2="730"/><line x1="774" y1="700" x2="774" y2="730"/>
-    <line x1="628" y1="700" x2="628" y2="730"/><line x1="482" y1="700" x2="482" y2="730"/>
-    <line x1="336" y1="700" x2="336" y2="730"/><line x1="190" y1="700" x2="190" y2="730"/>
-  </g>
-  <g fill="#222">
-    <circle cx="920" cy="730" r="4.5"/><circle cx="774" cy="730" r="4.5"/><circle cx="628" cy="730" r="4.5"/>
-    <circle cx="482" cy="730" r="4.5"/><circle cx="336" cy="730" r="4.5"/>
-  </g>
-
-  <!-- ========== Legende / Hinweise ========== -->
-  <g font-size="12" fill="#222">
-    <line x1="30" y1="792" x2="58" y2="792" stroke="#d32f2f" stroke-width="3"/><text x="64" y="796">Akku + (3,0–4,2 V)</text>
-    <line x1="200" y1="792" x2="228" y2="792" stroke="#ef8a00" stroke-width="3"/><text x="234" y="796">3,3 V</text>
-    <line x1="300" y1="792" x2="328" y2="792" stroke="#222" stroke-width="3"/><text x="334" y="796">Masse (GND)</text>
-    <line x1="440" y1="792" x2="468" y2="792" stroke="#1565c0" stroke-width="3"/><text x="474" y="796">Signale</text>
-    <line x1="550" y1="792" x2="578" y2="792" stroke="#8e24aa" stroke-width="3"/><text x="584" y="796">LED-Versorgung (über AO3401)</text>
-  </g>
-  <g font-size="12" fill="#444">
-    <text x="30" y="828">AO3401 (SOT-23), Schrift lesbar, Beinchen nach unten: links 1 = G (Gate), rechts 2 = S (Source), oben 3 = D (Drain).</text>
-    <text x="30" y="848">Vorher auslöten: rote Power-LED am ESP32 und die LED am GY-521 (sparen im Schlaf Strom). Alle Massen sind verbunden.</text>
-    <text x="30" y="868">Reihenfolge der LEDs ist egal, das Kalibrieren in der App ordnet sie den Seiten zu.</text>
+    <line x1="40" y1="548" x2="64" y2="548" stroke="#E24B4A" stroke-width="2"/><text x="72" y="552">5V</text>
+    <line x1="110" y1="548" x2="134" y2="548" stroke="#BA7517" stroke-width="2"/><text x="142" y="552">3,3 V</text>
+    <line x1="196" y1="548" x2="220" y2="548" stroke="#5F5E5A" stroke-width="2"/><text x="228" y="552">GND (alle GND-Zeichen = GND am ESP32)</text>
+    <line x1="510" y1="548" x2="534" y2="548" stroke="#1D9E75" stroke-width="2"/><text x="542" y="552">Signal</text>
   </g>
 </svg>

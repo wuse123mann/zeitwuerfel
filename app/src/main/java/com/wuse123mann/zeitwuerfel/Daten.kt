@@ -10,7 +10,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** Ein Würfelwechsel: ab [zeit] (Unix-Sekunden) läuft [projekt]. Name und Farbe werden beim
+/** Ein Wechsel: ab [zeit] (Unix-Sekunden) läuft [projekt]. Name und Farbe werden beim
  *  Speichern festgehalten, damit spätere Umbenennungen die Vergangenheit nicht verändern. */
 data class Ereignis(
     val id: Long,
@@ -40,7 +40,7 @@ object Farben {
     ).map { it.toInt() }
 }
 
-/** Projekte = Belegung der 6 Würfelseiten, plus Licht-Einstellungen. */
+/** Die 6 Projekte am Buzzer-Ring, plus Einstellungen. */
 class Einstellungen(context: Context) {
     private val p = context.getSharedPreferences("einstellungen", Context.MODE_PRIVATE)
 
@@ -63,31 +63,16 @@ class Einstellungen(context: Context) {
     fun speichereSeite(i: Int, s: Seite) =
         p.edit().putString("name$i", s.name).putInt("farbe$i", s.farbe).apply()
 
+    /** Das Projekt, das am Buzzer „Stopp“ bedeutet (zählt nicht). */
     var pauseSeite: Int
         get() = p.getInt("pause", 5)
         set(v) = p.edit().putInt("pause", v).apply()
-
-    var helligkeit: Int
-        get() = p.getInt("hell", 120)
-        set(v) = p.edit().putInt("hell", v).apply()
-
-    var dauerlicht: Boolean
-        get() = p.getBoolean("dauer", false)
-        set(v) = p.edit().putBoolean("dauer", v).apply()
-
-    var adresse: String?
-        get() = p.getString("adresse", null)
-        set(v) = p.edit().putString("adresse", v).apply()
 
     var tagesziel: Float
         get() = p.getFloat("ziel", 7.7f)
         set(v) = p.edit().putFloat("ziel", v).apply()
 
     // ---------------------------------------------------------------- Zeitbuzzer
-    var buzzerAktiv: Boolean
-        get() = p.getBoolean("buzzer", true)
-        set(v) = p.edit().putBoolean("buzzer", v).apply()
-
     var buzzerAdresse: String?
         get() = p.getString("buzzerAdresse", null)
         set(v) = p.edit().putString("buzzerAdresse", v).apply()
@@ -145,7 +130,7 @@ class Datenbank private constructor(context: Context) :
 
     override fun onUpgrade(db: SQLiteDatabase, alt: Int, neu: Int) {}
 
-    /** Neues Ereignis vom Würfel. Gibt false zurück, wenn es schon da war. */
+    /** Neues Ereignis vom Buzzer. Gibt false zurück, wenn es schon da war. */
     fun einfuegen(zeit: Long, seite: Int, projekt: String, farbe: Int, pause: Boolean): Boolean {
         val cv = ContentValues().apply {
             put("zeit", zeit); put("seite", seite); put("projekt", projekt)

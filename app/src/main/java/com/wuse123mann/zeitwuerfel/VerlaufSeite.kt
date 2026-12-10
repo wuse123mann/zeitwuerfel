@@ -301,7 +301,7 @@ private fun exportieren(ctx: Context, db: Datenbank, montag: LocalDate) {
 
     val kw = montag.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
     val ordner = File(ctx.cacheDir, "export").apply { mkdirs() }
-    val datei = File(ordner, "Zeitwuerfel_${montag.year}_KW$kw.csv")
+    val datei = File(ordner, "Zeitbuzzer_${montag.year}_KW$kw.csv")
     datei.writeText(sb.toString())
     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.dateien", datei)
     val senden = Intent(Intent.ACTION_SEND).apply {

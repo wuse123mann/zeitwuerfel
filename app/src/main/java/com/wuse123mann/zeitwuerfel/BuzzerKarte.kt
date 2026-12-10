@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -26,13 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-/** Einstellungen für den Zeitbuzzer (timeBuzzer-Nachbau) auf der Geräte-Seite. */
+/** Einstellungen für den Zeitbuzzer (timeBuzzer-Nachbau). */
 @Composable
 fun BuzzerKarte(einst: Einstellungen) {
     val ctx = LocalContext.current
     val status by Buzzer.status.collectAsState()
     val verbunden = status.zustand == Zustand.VERBUNDEN
-    var aktiv by remember { mutableStateOf(einst.buzzerAktiv) }
     var hell by remember { mutableFloatStateOf(einst.buzzerHelligkeit.toFloat()) }
     var start by remember { mutableFloatStateOf(einst.buzzerStartLed.toFloat()) }
     var ringUm by remember { mutableStateOf(einst.buzzerRingUmgekehrt) }
@@ -42,22 +42,11 @@ fun BuzzerKarte(einst: Einstellungen) {
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Zeitbuzzer", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                Switch(aktiv, {
-                    aktiv = it
-                    einst.buzzerAktiv = it
-                    if (it) Buzzer.start(ctx) else Buzzer.stopp()
-                })
-            }
-            if (!aktiv) {
-                Text(
-                    "Aus. Einschalten, wenn du einen Buzzer gebaut hast.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
+            Text("Zeitbuzzer", style = MaterialTheme.typography.titleLarge)
             Text(status.zustand.text)
+            if (status.zustand == Zustand.AUS) {
+                Button({ BuzzerService.starten(ctx) }) { Text("Verbindung starten") }
+            }
             if (verbunden) {
                 val name = if (status.seite in 0..5) einst.seiten()[status.seite].name else "nichts (gestoppt)"
                 Text("Läuft am Buzzer: $name")
@@ -65,7 +54,8 @@ fun BuzzerKarte(einst: Einstellungen) {
             if (status.firmware.isNotEmpty()) Text("Firmware ${status.firmware}")
             Text(
                 "Drehen wählt ein Projekt, kurz Drücken startet bzw. stoppt. Lang Drücken (1 s) in der " +
-                    "Auswahl korrigiert: Die Zeit seit dem letzten Wechsel gehört dann zum gewählten Projekt.",
+                    "Auswahl korrigiert: Die Zeit seit dem letzten Wechsel gehört dann zum gewählten Projekt. " +
+                    "Das Display zeigt den Namen des laufenden Projekts.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -104,7 +94,6 @@ fun BuzzerKarte(einst: Einstellungen) {
             HorizontalDivider()
             OutlinedButton({ update = true }, Modifier.fillMaxWidth(), enabled = verbunden) { Text("Firmware-Update per WLAN") }
             OutlinedButton({ Buzzer.neuSuchen() }, Modifier.fillMaxWidth()) { Text("Anderen Buzzer suchen") }
-            }
         }
     }
 

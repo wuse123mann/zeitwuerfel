@@ -5,9 +5,9 @@ import java.nio.ByteOrder
 import java.util.UUID
 
 /**
- * Bluetooth-LE-Verbindung zum Zeitbuzzer (timeBuzzer-Nachbau). Er nutzt dieselben sechs Projekte
- * wie der Würfel: Drehen wählt, Drücken startet bzw. stoppt, lang Drücken korrigiert.
- * [WuerfelStatus.seite] ist hier das laufende Projekt.
+ * Bluetooth-LE-Verbindung zum Zeitbuzzer (timeBuzzer-Nachbau) mit sechs Projekten:
+ * Drehen wählt, Drücken startet bzw. stoppt, lang Drücken korrigiert.
+ * [GeraetStatus.seite] ist das laufende Projekt.
  */
 object Buzzer : BleGeraet(
     tag = "Zeitbuzzer",
@@ -121,7 +121,7 @@ object Buzzer : BleGeraet(
         befehl(CMD_AUSRICHT, einst.buzzerStartLed, bits)
     }
 
-    /** Was gerade läuft (egal ob am Würfel, am Buzzer oder in der App geändert) an den Buzzer. */
+    /** Was gerade läuft (egal ob am Buzzer oder in der App geändert) an den Buzzer. */
     fun aktuellSenden() {
         if (!bereit || !verbunden) return
         val l = db.letztes()
@@ -130,3 +130,6 @@ object Buzzer : BleGeraet(
         befehl(CMD_AKTUELL, aktuell, letztesProjekt)
     }
 }
+
+/** Farben und Stopp-Projekt haben sich geändert: an den Buzzer schicken. */
+fun projekteSenden() = Buzzer.einstellungenSenden()

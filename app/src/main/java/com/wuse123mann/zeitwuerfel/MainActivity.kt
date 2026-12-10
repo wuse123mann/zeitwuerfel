@@ -55,7 +55,7 @@ private fun App() {
     val einst = remember { Einstellungen(ctx) }
 
     val rechte = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        WuerfelService.starten(ctx)
+        BuzzerService.starten(ctx)
     }
     LaunchedEffect(Unit) {
         rechte.launch(
@@ -71,7 +71,7 @@ private fun App() {
         Reiter("Heute", Icons.Outlined.Today),
         Reiter("Verlauf", Icons.Outlined.BarChart),
         Reiter("Projekte", Icons.Outlined.Palette),
-        Reiter("Geräte", Icons.Outlined.Bluetooth),
+        Reiter("Buzzer", Icons.Outlined.Bluetooth),
     )
     var aktiv by rememberSaveable { mutableIntStateOf(0) }
 
@@ -94,7 +94,7 @@ private fun App() {
                 0 -> HeuteSeite(db, einst)
                 1 -> VerlaufSeite(db, einst)
                 2 -> ProjekteSeite(einst)
-                else -> WuerfelSeite(db, einst)
+                else -> BuzzerSeite(db, einst)
             }
         }
     }

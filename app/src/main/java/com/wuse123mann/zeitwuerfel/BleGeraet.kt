@@ -23,11 +23,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
 
-/** Was die Oberfläche über ein Gerät (Würfel oder Buzzer) wissen muss. */
-data class WuerfelStatus(
+/** Was die Oberfläche über das Gerät wissen muss. */
+data class GeraetStatus(
     val zustand: Zustand = Zustand.AUS,
     val seite: Int = -1,
-    val akku: Int = -1,
     val firmware: String = "",
 )
 
@@ -39,9 +38,8 @@ enum class Zustand(val text: String) {
 }
 
 /**
- * Gemeinsame Bluetooth-LE-Verbindung für Würfel und Buzzer: Suchen, Verbinden, GATT-Warteschlange,
- * Bestätigen der Ereignisse. Beide Geräte haben denselben Aufbau (Zustand, Ereignis, Steuerung,
- * Info), nur mit eigenen UUIDs.
+ * Bluetooth-LE-Verbindung zu einem Gerät: Suchen, Verbinden, GATT-Warteschlange, Bestätigen der
+ * Ereignisse. Aufbau: Zustand, Ereignis, Steuerung, Info.
  */
 @SuppressLint("MissingPermission")
 abstract class BleGeraet(
@@ -59,8 +57,8 @@ abstract class BleGeraet(
         const val CMD_ACK = 0x03
     }
 
-    protected val _status = MutableStateFlow(WuerfelStatus())
-    val status: StateFlow<WuerfelStatus> = _status
+    protected val _status = MutableStateFlow(GeraetStatus())
+    val status: StateFlow<GeraetStatus> = _status
 
     protected lateinit var ctx: Context
     protected lateinit var db: Datenbank
@@ -153,7 +151,7 @@ abstract class BleGeraet(
         gatt?.disconnect()
         gatt?.close()
         gatt = null
-        _status.value = WuerfelStatus(Zustand.AUS)
+        _status.value = GeraetStatus(Zustand.AUS)
     }
 
     fun neuSuchen() {

@@ -50,7 +50,6 @@ fun ProjekteSeite(einst: Einstellungen) {
     var pause by remember { mutableIntStateOf(einst.pauseSeite) }
     var ziel by remember { mutableFloatStateOf(einst.tagesziel) }
     val scope = rememberCoroutineScope()
-    val status by Verbindung.status.collectAsState()
     val buzzer by Buzzer.status.collectAsState()
 
     Column(
@@ -58,9 +57,8 @@ fun ProjekteSeite(einst: Einstellungen) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            "Jede Würfelseite ist ein Projekt, am Buzzer sind es die sechs Abschnitte des Rings " +
-                "(Seite 1 beginnt oben). Mit der Glühbirne leuchtet die Seite am Würfel und der " +
-                "Abschnitt am Buzzer auf, so siehst du, welche gemeint ist.",
+            "Am Buzzer sind die sechs Projekte die Abschnitte des Lichtrings (Projekt 1 beginnt oben). " +
+                "Mit der Glühbirne leuchtet der Abschnitt am Buzzer auf, so siehst du, welcher gemeint ist.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -68,17 +66,15 @@ fun ProjekteSeite(einst: Einstellungen) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Seite ${i + 1}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text("Projekt ${i + 1}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         IconButton({
                             scope.launch {
-                                Verbindung.befehl(Verbindung.CMD_SHOW_FACE, i)
                                 Buzzer.befehl(Buzzer.CMD_SHOW_FACE, i)
                                 delay(4000)
-                                Verbindung.befehl(Verbindung.CMD_SHOW_FACE, 0xFF)
                                 Buzzer.befehl(Buzzer.CMD_SHOW_FACE, 0xFF)
                             }
-                        }, enabled = status.zustand == Zustand.VERBUNDEN || buzzer.zustand == Zustand.VERBUNDEN) {
-                            Icon(Icons.Outlined.Lightbulb, "Seite am Würfel und Buzzer zeigen")
+                        }, enabled = buzzer.zustand == Zustand.VERBUNDEN) {
+                            Icon(Icons.Outlined.Lightbulb, "Abschnitt am Buzzer zeigen")
                         }
                     }
                     OutlinedTextField(
@@ -116,7 +112,7 @@ fun ProjekteSeite(einst: Einstellungen) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(pause == i, null)
-                        Text("Pause-Seite (zählt nicht, Würfel schläft nach 5 min, am Buzzer = Stopp)")
+                        Text("Stopp-Feld (zählt nicht, Auswählen und Drücken stoppt)")
                     }
                 }
             }
