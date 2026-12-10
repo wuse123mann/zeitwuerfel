@@ -116,7 +116,7 @@ fun BuzzerKarte(einst: Einstellungen) {
                 }
             )
             Text(
-                "Bis zu $MAX_WLANS WLANs, z. B. Büro und Home-Office: Der Buzzer nimmt das stärkste, das " +
+                "Bis zu ${Buzzer.MAX_WLANS} WLANs, z. B. Büro und Home-Office: Der Buzzer nimmt das stärkste, das " +
                     "gerade erreichbar ist. Mit WLAN holt er sich die Uhrzeit aus dem Internet, und Updates " +
                     "laufen über dein WLAN. Nur 2,4 GHz.",
                 style = MaterialTheme.typography.bodySmall,
@@ -145,7 +145,7 @@ fun BuzzerKarte(einst: Einstellungen) {
             }
             OutlinedButton(
                 { wlanDialog = "" }, Modifier.fillMaxWidth(),
-                enabled = verbunden && status.wlanListe.size < MAX_WLANS,
+                enabled = verbunden && status.wlanListe.size < Buzzer.MAX_WLANS,
             ) { Text("WLAN hinzufügen") }
 
             HorizontalDivider()
