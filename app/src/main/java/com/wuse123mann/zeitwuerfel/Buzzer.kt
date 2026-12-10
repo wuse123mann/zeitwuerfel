@@ -25,6 +25,7 @@ object Buzzer : BleGeraet(
     const val CMD_AKTUELL = 0x0B
     const val CMD_AUSRICHT = 0x0D
     const val CMD_NAME = 0x0E
+    const val CMD_WLAN = 0x0F
     private const val MAX_NAME = 32
 
     private const val STOPP = 0xFE
@@ -72,7 +73,12 @@ object Buzzer : BleGeraet(
             }
             chZustand -> if (v.isNotEmpty()) {
                 val a = v[0].toInt() and 0xFF
-                _status.value = _status.value.copy(seite = if (a in 0..5) a else -1)
+                var s = _status.value.copy(seite = if (a in 0..5) a else -1)
+                if (v.size >= 8) {
+                    val ip = (4..7).joinToString(".") { (v[it].toInt() and 0xFF).toString() }
+                    s = s.copy(wlan = v[3].toInt() and 0xFF, ip = if (ip == "0.0.0.0") "" else ip)
+                }
+                _status.value = s
             }
             chInfo -> _status.value = _status.value.copy(firmware = String(v))
         }
@@ -102,6 +108,21 @@ object Buzzer : BleGeraet(
             while (n.toByteArray(Charsets.UTF_8).size > MAX_NAME) n = n.dropLast(1)
             schreiben(byteArrayOf(CMD_NAME.toByte(), i.toByte()) + n.toByteArray(Charsets.UTF_8))
         }
+    }
+
+    /** WLAN-Zugangsdaten an den Buzzer (leere SSID = WLAN vergessen). */
+    fun wlanSenden(ssid: String, passwort: String) {
+        if (!bereit || !verbunden) return
+        val s = kuerzen(ssid, 32)
+        val p = if (s.isEmpty()) ByteArray(0) else kuerzen(passwort, 64)
+        schreiben(byteArrayOf(CMD_WLAN.toByte(), s.size.toByte()) + s + byteArrayOf(p.size.toByte()) + p)
+        einst.buzzerWlan = ssid.ifBlank { null }
+    }
+
+    private fun kuerzen(text: String, max: Int): ByteArray {
+        var t = text
+        while (t.toByteArray(Charsets.UTF_8).size > max) t = t.dropLast(1)
+        return t.toByteArray(Charsets.UTF_8)
     }
 
     private val namenSpaeter = Runnable { namenSenden() }

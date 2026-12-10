@@ -28,6 +28,9 @@ data class GeraetStatus(
     val zustand: Zustand = Zustand.AUS,
     val seite: Int = -1,
     val firmware: String = "",
+    /** 0 = kein WLAN eingerichtet, 1 = verbindet, 2 = verbunden, 3 = keine Verbindung */
+    val wlan: Int = 0,
+    val ip: String = "",
 )
 
 enum class Zustand(val text: String) {

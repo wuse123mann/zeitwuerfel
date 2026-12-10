@@ -13,6 +13,9 @@
 //  * Läuft ein Projekt, leuchtet der ganze Ring in seiner Farbe und das Display zeigt den Namen.
 //    Gestoppt ist der Ring aus, das Display zeigt kurz „Gestoppt“ und geht dann auch aus.
 //
+// Optional verbindet er sich mit einem WLAN (Zugangsdaten aus der App): Dann holt er die Uhrzeit
+// per NTP aus dem Internet, und Firmware-Updates laufen über dieses WLAN.
+//
 // Die Wechsel werden gespeichert, bis die App sie per Bluetooth LE abgeholt
 // und bestätigt hat. Der Buzzer hängt am USB, er braucht keinen Akku und schläft nie.
 
@@ -26,7 +29,7 @@
 #include <Update.h>
 #include <sys/time.h>
 
-#define FW_VERSION "1.1.0"
+#define FW_VERSION "1.2.0"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -47,7 +50,7 @@ static const uint32_t KANAL_SUMME_MAX = 5100;
 
 // ---------------------------------------------------------------- BLE-UUIDs
 #define UUID_SERVICE "7a3e1001-2f5d-4c1b-9b0e-5a7c3e9d0001"
-#define UUID_STATE   "7a3e1002-2f5d-4c1b-9b0e-5a7c3e9d0001"  // read/notify: aktuell, letztes, Uhr gültig
+#define UUID_STATE   "7a3e1002-2f5d-4c1b-9b0e-5a7c3e9d0001"  // read/notify: aktuell, letztes, Uhr gültig, WLAN, IP
 #define UUID_EVENT   "7a3e1003-2f5d-4c1b-9b0e-5a7c3e9d0001"  // notify: seq u32, epoch u32, Projekt u8, Art u8
 #define UUID_CONTROL "7a3e1004-2f5d-4c1b-9b0e-5a7c3e9d0001"  // write: Befehle
 #define UUID_INFO    "7a3e1005-2f5d-4c1b-9b0e-5a7c3e9d0001"  // read: Firmware-Version
@@ -64,7 +67,10 @@ enum : uint8_t {
   CMD_AKTUELL    = 0x0B,  // u8 laufendes Projekt (0xFF = keins), u8 letztes Projekt
   CMD_AUSRICHT   = 0x0D,  // u8 Start-LED, u8 Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten
   CMD_NAME       = 0x0E,  // u8 Projekt, dann der Name als UTF-8 (max. 32 Byte)
+  CMD_WLAN       = 0x0F,  // u8 Länge, SSID, u8 Länge, Passwort (SSID leer = WLAN vergessen)
 };
+
+enum : uint8_t { WLAN_AUS = 0, WLAN_VERBINDE = 1, WLAN_VERBUNDEN = 2, WLAN_FEHLER = 3 };
 
 enum : uint8_t { ART_WECHSEL = 0, ART_KORREKTUR = 1 };
 
@@ -102,7 +108,7 @@ NimBLECharacteristic* chState = nullptr;
 NimBLECharacteristic* chEvent = nullptr;
 static volatile bool connected = false;
 
-struct Cmd { uint8_t len; uint8_t data[40]; };
+struct Cmd { uint8_t len; uint8_t data[120]; };
 static QueueHandle_t cmdQueue;
 
 // ---------------------------------------------------------------- Zeit
@@ -112,6 +118,29 @@ static uint32_t nowEpoch() {
   return (uint32_t)tv.tv_sec;
 }
 static bool timeValid() { return nowEpoch() > 1600000000UL; }
+
+// ---------------------------------------------------------------- WLAN
+static char wlanSsid[33] = "";
+static char wlanPw[65] = "";
+static uint8_t wlanZustand = WLAN_AUS;
+static uint32_t wlanSeit = 0;
+
+static void wlanStarten() {
+  WiFi.persistent(false);
+  WiFi.disconnect(true);
+  if (wlanSsid[0] == 0) {
+    WiFi.mode(WIFI_OFF);
+    wlanZustand = WLAN_AUS;
+    return;
+  }
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname("zeitbuzzer");
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(wlanSsid, wlanPw);
+  configTime(0, 0, "pool.ntp.org", "time.google.com");  // Unix-Zeit (UTC), die App rechnet in Ortszeit um
+  wlanZustand = WLAN_VERBINDE;
+  wlanSeit = millis();
+}
 
 // ---------------------------------------------------------------- Speicher
 static void saveEvents() {
@@ -136,6 +165,8 @@ static void loadAll() {
   pauseProj = prefs.getUChar("pause", pauseProj);
   ledStart = prefs.getUChar("start", ledStart) % NUM_LEDS;
   ausrichtBits = prefs.getUChar("bits", ausrichtBits);
+  strlcpy(wlanSsid, prefs.getString("wssid", "").c_str(), sizeof(wlanSsid));
+  strlcpy(wlanPw, prefs.getString("wpw", "").c_str(), sizeof(wlanPw));
   aktuell = prefs.getUChar("akt", KEINS);
   letztes = prefs.getUChar("let", KEINS);
   if (aktuell >= NUM_PROJ) aktuell = KEINS;
@@ -438,7 +469,8 @@ static void oledAnzeigen(int modusJetzt, int auswahlJetzt, int zeigen) {
 // ---------------------------------------------------------------- BLE
 static void updateStateChar(bool notify) {
   if (!chState) return;
-  uint8_t buf[3] = {aktuell, letztes, (uint8_t)(timeValid() ? 1 : 0)};
+  IPAddress ip = wlanZustand == WLAN_VERBUNDEN ? WiFi.localIP() : IPAddress(0, 0, 0, 0);
+  uint8_t buf[8] = {aktuell, letztes, (uint8_t)(timeValid() ? 1 : 0), wlanZustand, ip[0], ip[1], ip[2], ip[3]};
   chState->setValue(buf, sizeof(buf));
   if (notify && connected) chState->notify();
 }
@@ -549,8 +581,30 @@ static void korrigieren(int p) {
 // ---------------------------------------------------------------- WLAN-Update
 static void runUpdateMode() {
   NimBLEDevice::deinit(true);
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP("Zeitbuzzer-Update", "zeitbuzzer");
+  String wo;
+  if (wlanZustand == WLAN_VERBUNDEN && WiFi.status() == WL_CONNECTED) {
+    wo = "http://" + WiFi.localIP().toString();   // im eigenen WLAN
+  } else {
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP("Zeitbuzzer-Update", "zeitbuzzer");
+    wo = "http://192.168.4.1";
+  }
+  if (oledDa) {
+    oled.setPowerSave(0);
+    oled.clearBuffer();
+    oled.setFont(u8g2_font_helvB10_tf);
+    oled.drawUTF8((OLED_B - oled.getUTF8Width("Update")) / 2, 16, "Update");
+    oled.setFont(u8g2_font_6x10_tf);
+    if (wo != "http://192.168.4.1") {
+      oled.drawUTF8((OLED_B - oled.getUTF8Width("Im Browser öffnen:")) / 2, 34, "Im Browser öffnen:");
+    } else {
+      oled.drawUTF8((OLED_B - oled.getUTF8Width("WLAN Zeitbuzzer-Update")) / 2, 30, "WLAN Zeitbuzzer-Update");
+      oled.drawUTF8((OLED_B - oled.getUTF8Width("Passwort zeitbuzzer")) / 2, 41, "Passwort zeitbuzzer");
+    }
+    oled.drawUTF8((OLED_B - oled.getUTF8Width(wo.c_str())) / 2, 56, wo.c_str());
+    oled.sendBuffer();
+  }
   WebServer web(80);
   web.on("/", HTTP_GET, [&]() {
     web.send(200, "text/html",
@@ -676,6 +730,25 @@ static void handleCmd(const Cmd& c) {
       }
       break;
     }
+    case CMD_WLAN: {
+      if (c.len < 2) break;
+      int ls = min((int)d[0], 32);
+      if (c.len < 2 + ls + 1) { ls = 0; }
+      char ssid[33], pw[65];
+      memcpy(ssid, d + 1, ls);
+      ssid[ls] = 0;
+      int lp = ls > 0 ? min((int)d[1 + ls], 64) : 0;
+      if (c.len < 3 + ls + lp) lp = max(0, (int)c.len - 3 - ls);
+      memcpy(pw, d + 2 + ls, lp);
+      pw[lp] = 0;
+      strlcpy(wlanSsid, ssid, sizeof(wlanSsid));
+      strlcpy(wlanPw, pw, sizeof(wlanPw));
+      prefs.putString("wssid", wlanSsid);
+      prefs.putString("wpw", wlanPw);
+      wlanStarten();
+      updateStateChar(true);
+      break;
+    }
     case CMD_AUSRICHT:
       if (c.len < 3) break;
       ledStart = d[0] % NUM_LEDS;
@@ -781,11 +854,46 @@ void setup() {
 
   effektStarten(E_HALLO, -1);
   setupBle();
+  wlanStarten();
+}
+
+// Uhr springt von „unbekannt“ auf echte Zeit (per NTP): Ereignisse ohne Uhrzeit nachziehen
+static void uhrPruefen() {
+  static uint32_t alt = 0, altMs = 0;
+  uint32_t jetzt = nowEpoch();
+  uint32_t ms = millis();
+  if (alt != 0 && alt < 1600000000UL && jetzt >= 1600000000UL) {
+    int64_t offset = (int64_t)jetzt - ((int64_t)alt + (ms - altMs) / 1000);
+    bool changed = false;
+    for (int i = 0; i < eventCount; i++) {
+      if (events[i].epoch < 1600000000UL) { events[i].epoch = (uint32_t)(events[i].epoch + offset); changed = true; }
+    }
+    if (changed) saveEvents();
+    updateStateChar(true);
+  }
+  alt = jetzt;
+  altMs = ms;
+}
+
+static void wlanPruefen() {
+  if (wlanSsid[0] == 0) return;
+  uint8_t neu;
+  if (WiFi.status() == WL_CONNECTED) neu = WLAN_VERBUNDEN;
+  else if (millis() - wlanSeit < 30000) neu = WLAN_VERBINDE;
+  else neu = WLAN_FEHLER;                // läuft weiter im Hintergrund (Auto-Reconnect)
+  if (neu == WLAN_VERBUNDEN) wlanSeit = millis();
+  if (neu != wlanZustand) {
+    if (neu == WLAN_VERBINDE && wlanZustand == WLAN_VERBUNDEN) wlanSeit = millis();
+    wlanZustand = neu;
+    updateStateChar(true);
+  }
 }
 
 void loop() {
   Cmd c;
   while (xQueueReceive(cmdQueue, &c, 0) == pdTRUE) handleCmd(c);
+  uhrPruefen();
+  wlanPruefen();
   pumpDump();
   eingaben();
   zeichnen();

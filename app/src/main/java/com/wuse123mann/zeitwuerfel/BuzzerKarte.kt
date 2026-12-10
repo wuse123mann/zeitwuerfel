@@ -7,6 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +45,8 @@ fun BuzzerKarte(einst: Einstellungen) {
     var drehUm by remember { mutableStateOf(einst.buzzerDrehUmgekehrt) }
     var halb by remember { mutableStateOf(einst.buzzerHalbeRasten) }
     var update by remember { mutableStateOf(false) }
+    var wlanDialog by remember { mutableStateOf(false) }
+    var wlanName by remember { mutableStateOf(einst.buzzerWlan) }
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -92,6 +100,35 @@ fun BuzzerKarte(einst: Einstellungen) {
             }
 
             HorizontalDivider()
+            Text("WLAN", style = MaterialTheme.typography.titleMedium)
+            Text(
+                when {
+                    !verbunden -> wlanName?.let { "Eingerichtet: $it" } ?: "Nicht eingerichtet"
+                    status.wlan == 2 -> "Verbunden mit ${wlanName ?: "WLAN"}" +
+                        (if (status.ip.isNotEmpty()) " · ${status.ip}" else "")
+                    status.wlan == 1 -> "Verbinde mit ${wlanName ?: "WLAN"} …"
+                    status.wlan == 3 -> "Keine Verbindung zu ${wlanName ?: "WLAN"} – Name oder Passwort prüfen"
+                    else -> "Nicht eingerichtet"
+                }
+            )
+            Text(
+                "Mit WLAN holt sich der Buzzer die Uhrzeit aus dem Internet (stimmt dann auch nach dem " +
+                    "Abstecken, ohne Handy) und Updates laufen über dein WLAN. Nur 2,4 GHz.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ wlanDialog = true }, enabled = verbunden) {
+                    Text(if (wlanName == null) "WLAN einrichten" else "WLAN ändern")
+                }
+                if (wlanName != null || status.wlan != 0) {
+                    OutlinedButton({ Buzzer.wlanSenden("", ""); wlanName = null }, enabled = verbunden) {
+                        Text("Entfernen")
+                    }
+                }
+            }
+
+            HorizontalDivider()
             OutlinedButton({ update = true }, Modifier.fillMaxWidth(), enabled = verbunden) { Text("Firmware-Update per WLAN") }
             OutlinedButton({ Buzzer.neuSuchen() }, Modifier.fillMaxWidth()) { Text("Anderen Buzzer suchen") }
         }
@@ -102,14 +139,25 @@ fun BuzzerKarte(einst: Einstellungen) {
         title = { Text("Buzzer-Update") },
         text = {
             Text(
-                "Der Buzzer öffnet für 10 Minuten das WLAN „Zeitbuzzer-Update“ (Passwort: zeitbuzzer) " +
-                    "und blinkt blau. Verbinde dich damit, öffne http://192.168.4.1 und lade die Datei " +
-                    "zeitbuzzer-firmware-update.bin aus dem GitHub-Release hoch."
+                if (status.wlan == 2 && status.ip.isNotEmpty())
+                    "Der Buzzer startet für 10 Minuten den Update-Modus und blinkt blau. Öffne im selben " +
+                        "WLAN http://${status.ip} (steht auch am Display) und lade die Datei " +
+                        "zeitbuzzer-firmware-update.bin aus dem GitHub-Release hoch."
+                else
+                    "Der Buzzer öffnet für 10 Minuten das WLAN „Zeitbuzzer-Update“ (Passwort: zeitbuzzer) " +
+                        "und blinkt blau. Verbinde dich damit, öffne http://192.168.4.1 und lade die Datei " +
+                        "zeitbuzzer-firmware-update.bin aus dem GitHub-Release hoch."
             )
         },
         confirmButton = { TextButton({ Buzzer.befehl(Buzzer.CMD_UPDATE); update = false }) { Text("Starten") } },
         dismissButton = { TextButton({ update = false }) { Text("Abbrechen") } },
     )
+
+    if (wlanDialog) WlanDialog(wlanName, { wlanDialog = false }) { ssid, pw ->
+        Buzzer.wlanSenden(ssid, pw)
+        wlanName = ssid
+        wlanDialog = false
+    }
 }
 
 @Composable
@@ -125,4 +173,38 @@ private fun SchalterZeile(titel: String, hinweis: String, an: Boolean, enabled: 
         }
         Switch(an, aendern, enabled = enabled)
     }
+}
+
+@Composable
+private fun WlanDialog(name: String?, schliessen: () -> Unit, speichern: (String, String) -> Unit) {
+    var ssid by remember { mutableStateOf(name ?: "") }
+    var pw by remember { mutableStateOf("") }
+    var zeigen by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = schliessen,
+        title = { Text("WLAN für den Buzzer") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(ssid, { ssid = it }, label = { Text("WLAN-Name (SSID)") }, singleLine = true)
+                OutlinedTextField(
+                    pw, { pw = it }, label = { Text("Passwort") }, singleLine = true,
+                    visualTransformation = if (zeigen) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(zeigen, { zeigen = it })
+                    Text("Passwort anzeigen")
+                }
+                Text(
+                    "Das Passwort wird nur im Buzzer gespeichert, nicht in der App.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton({ speichern(ssid.trim(), pw) }, enabled = ssid.isNotBlank()) { Text("Verbinden") }
+        },
+        dismissButton = { TextButton(schliessen) { Text("Abbrechen") } },
+    )
 }
