@@ -8,7 +8,11 @@ Projektfarbe, und die Zeiten landen per Bluetooth in der Android-App.
 firmware/   ESP32-C3-Firmware (PlatformIO)
 gehaeuse/   Gehäuse für den 3D-Drucker (OpenSCAD, STL kommen fertig aus dem Release)
 app/        Android-App (Kotlin, Jetpack Compose)
+buzzer/     Zeitbuzzer: Drehknopf mit Lichtring für den Schreibtisch (timeBuzzer-Nachbau)
 ```
+
+Dazu gibt's den **[Zeitbuzzer](buzzer/README.md)**: Drehen wählt eines der sechs Projekte, Drücken
+startet oder stoppt. Er hängt am USB und schickt seine Zeiten in dieselbe App.
 
 Bei jedem Push auf `main` baut GitHub Actions alles und legt ein Release an mit APK,
 Firmware und den STL-Dateien.

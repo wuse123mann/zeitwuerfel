@@ -1,0 +1,111 @@
+package com.wuse123mann.zeitwuerfel
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.UUID
+
+/**
+ * Bluetooth-LE-Verbindung zum Zeitbuzzer (timeBuzzer-Nachbau). Er nutzt dieselben sechs Projekte
+ * wie der Würfel: Drehen wählt, Drücken startet bzw. stoppt, lang Drücken korrigiert.
+ * [WuerfelStatus.seite] ist hier das laufende Projekt.
+ */
+object Buzzer : BleGeraet(
+    tag = "Zeitbuzzer",
+    service = UUID.fromString("7a3e1001-2f5d-4c1b-9b0e-5a7c3e9d0001"),
+    chZustand = UUID.fromString("7a3e1002-2f5d-4c1b-9b0e-5a7c3e9d0001"),
+    chEreignis = UUID.fromString("7a3e1003-2f5d-4c1b-9b0e-5a7c3e9d0001"),
+    chSteuerung = UUID.fromString("7a3e1004-2f5d-4c1b-9b0e-5a7c3e9d0001"),
+    chInfo = UUID.fromString("7a3e1005-2f5d-4c1b-9b0e-5a7c3e9d0001"),
+) {
+    const val CMD_COLORS = 0x04
+    const val CMD_SHOW_FACE = 0x06
+    const val CMD_LIGHT = 0x07
+    const val CMD_PAUSE_FACE = 0x08
+    const val CMD_UPDATE = 0x09
+    const val CMD_AKTUELL = 0x0B
+    const val CMD_AUSRICHT = 0x0D
+
+    private const val STOPP = 0xFE
+    private const val ART_KORREKTUR = 1
+
+    override var gespeicherteAdresse: String?
+        get() = einst.buzzerAdresse
+        set(v) { einst.buzzerAdresse = v }
+
+    override fun einrichten() {
+        benachrichtigungAn(chZustand)
+        benachrichtigungAn(chEreignis)
+        uhrzeitSetzen()
+        einstellungenSenden()
+        lesen(chInfo)
+        lesen(chZustand)
+        befehl(CMD_DUMP)
+        // nachdem die gespeicherten Wechsel da sind, den gemeinsamen Stand schicken
+        handler.postDelayed({ aktuellSenden() }, 2_000)
+    }
+
+    override fun empfangen(uuid: UUID, v: ByteArray) {
+        val b = ByteBuffer.wrap(v).order(ByteOrder.LITTLE_ENDIAN)
+        when (uuid) {
+            chEreignis -> if (v.size >= 10) {
+                val seq = b.int.toLong() and 0xFFFFFFFFL
+                var zeit = b.int.toLong() and 0xFFFFFFFFL
+                val projekt = b.get().toInt() and 0xFF
+                val art = b.get().toInt() and 0xFF
+                if (zeit < 1_600_000_000L) zeit = System.currentTimeMillis() / 1000  // Buzzer ohne Uhrzeit
+                val seiten = einst.seiten()
+                val p = einst.pauseSeite
+                when {
+                    projekt == STOPP ->
+                        db.einfuegen(zeit, p, "Pause", seiten[p].farbe, true)
+                    projekt in 0..5 && art == ART_KORREKTUR ->
+                        db.korrigieren(zeit, projekt, if (projekt == p) "Pause" else seiten[projekt].name,
+                            seiten[projekt].farbe, projekt == p)
+                    projekt in 0..5 ->
+                        db.einfuegen(zeit, projekt, if (projekt == p) "Pause" else seiten[projekt].name,
+                            seiten[projekt].farbe, projekt == p)
+                }
+                seqErhalten(seq)
+                beiAenderung?.invoke()
+            }
+            chZustand -> if (v.isNotEmpty()) {
+                val a = v[0].toInt() and 0xFF
+                _status.value = _status.value.copy(seite = if (a in 0..5) a else -1)
+            }
+            chInfo -> _status.value = _status.value.copy(firmware = String(v))
+        }
+    }
+
+    /** Farben, Pause-Projekt, Helligkeit und Ausrichtung des Rings schicken. */
+    fun einstellungenSenden() {
+        if (!bereit || !verbunden) return
+        val farben = ByteArray(1 + 18)
+        farben[0] = CMD_COLORS.toByte()
+        einst.seiten().forEachIndexed { i, s ->
+            farben[1 + i * 3] = ((s.farbe shr 16) and 0xFF).toByte()
+            farben[2 + i * 3] = ((s.farbe shr 8) and 0xFF).toByte()
+            farben[3 + i * 3] = (s.farbe and 0xFF).toByte()
+        }
+        schreiben(farben)
+        befehl(CMD_PAUSE_FACE, einst.pauseSeite)
+        befehl(CMD_LIGHT, einst.buzzerHelligkeit)
+    }
+
+    /** Startposition und Richtungen des Rings (zeigt am Buzzer kurz die Auswahl als Vorschau). */
+    fun ausrichtungSenden() {
+        if (!bereit || !verbunden) return
+        val bits = (if (einst.buzzerRingUmgekehrt) 1 else 0) or
+            (if (einst.buzzerDrehUmgekehrt) 2 else 0) or
+            (if (einst.buzzerHalbeRasten) 4 else 0)
+        befehl(CMD_AUSRICHT, einst.buzzerStartLed, bits)
+    }
+
+    /** Was gerade läuft (egal ob am Würfel, am Buzzer oder in der App geändert) an den Buzzer. */
+    fun aktuellSenden() {
+        if (!bereit || !verbunden) return
+        val l = db.letztes()
+        val aktuell = if (l == null || l.pause) 0xFF else l.seite
+        val letztesProjekt = db.letztesProjekt()?.seite ?: 0xFF
+        befehl(CMD_AKTUELL, aktuell, letztesProjekt)
+    }
+}

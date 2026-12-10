@@ -1,0 +1,634 @@
+// Zeitbuzzer – Firmware
+// ESP32-C3 SuperMini + Drehgeber EC11 mit Taster + LED-Ring mit 24x WS2812B.
+// Ein timeBuzzer-Nachbau für die Zeitwürfel-App: gleiche Projekte, gleiche Zeiten.
+//
+// Bedienung:
+//  * Drehen öffnet die Auswahl: Der Ring zeigt die 6 Projekte als je 4 LEDs in ihren Farben,
+//    das gewählte leuchtet hell. Weiterdrehen wechselt die Auswahl.
+//  * Kurz drücken in der Auswahl startet das gewählte Projekt (die Pause-Farbe stoppt).
+//  * Kurz drücken ohne Auswahl: läuft etwas, wird gestoppt; sonst läuft das letzte Projekt weiter.
+//  * Lang drücken (1 s) in der Auswahl korrigiert: Die Zeit seit dem letzten Wechsel gehört
+//    dann zum gewählten Projekt, ohne neuen Startzeitpunkt.
+//  * Läuft ein Projekt, leuchtet der ganze Ring in seiner Farbe. Gestoppt ist er aus.
+//
+// Wie beim Würfel werden die Wechsel gespeichert, bis die App sie per Bluetooth LE abgeholt
+// und bestätigt hat. Der Buzzer hängt am USB, er braucht keinen Akku und schläft nie.
+
+#include <Arduino.h>
+#include <Preferences.h>
+#include <NimBLEDevice.h>
+#include <Adafruit_NeoPixel.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <Update.h>
+#include <sys/time.h>
+
+#define FW_VERSION "1.0.0"
+
+// ---------------------------------------------------------------- Pins
+static const int PIN_ENC_A    = 3;
+static const int PIN_ENC_B    = 4;
+static const int PIN_TASTER   = 5;   // gegen GND, interner Pull-up
+static const int PIN_LED_DATA = 10;  // über 330 Ω an DIN des Rings
+
+static const int NUM_LEDS  = 24;
+static const int NUM_PROJ  = 6;
+static const int LED_PRO_PROJ = NUM_LEDS / NUM_PROJ;
+static const uint8_t KEINS = 0xFF;
+static const uint8_t STOPP = 0xFE;   // im Ereignis: Zeiterfassung angehalten
+
+// Stromgrenze für den Ring: Summe aller Farbkanäle (255 ≈ 20 mA). 5100 ≈ 400 mA.
+static const uint32_t KANAL_SUMME_MAX = 5100;
+
+// ---------------------------------------------------------------- BLE-UUIDs
+#define UUID_SERVICE "7a3e1001-2f5d-4c1b-9b0e-5a7c3e9d0001"
+#define UUID_STATE   "7a3e1002-2f5d-4c1b-9b0e-5a7c3e9d0001"  // read/notify: aktuell, letztes, Uhr gültig
+#define UUID_EVENT   "7a3e1003-2f5d-4c1b-9b0e-5a7c3e9d0001"  // notify: seq u32, epoch u32, Projekt u8, Art u8
+#define UUID_CONTROL "7a3e1004-2f5d-4c1b-9b0e-5a7c3e9d0001"  // write: Befehle
+#define UUID_INFO    "7a3e1005-2f5d-4c1b-9b0e-5a7c3e9d0001"  // read: Firmware-Version
+
+enum : uint8_t {
+  CMD_SET_TIME   = 0x01,  // u32 epoch
+  CMD_DUMP       = 0x02,  // alle gespeicherten Ereignisse senden
+  CMD_ACK        = 0x03,  // u32 seq – alles bis inkl. seq löschen
+  CMD_COLORS     = 0x04,  // 6 x (r,g,b)
+  CMD_SHOW_FACE  = 0x06,  // u8 Projekt – dessen LEDs 60 s zeigen, 0xFF = Ende
+  CMD_LIGHT      = 0x07,  // u8 Helligkeit
+  CMD_PAUSE_FACE = 0x08,  // u8 Projekt, das als Pause gilt
+  CMD_UPDATE     = 0x09,  // WLAN-Update-Modus starten
+  CMD_AKTUELL    = 0x0B,  // u8 laufendes Projekt (0xFF = keins), u8 letztes Projekt
+  CMD_AUSRICHT   = 0x0D,  // u8 Start-LED, u8 Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten
+};
+
+enum : uint8_t { ART_WECHSEL = 0, ART_KORREKTUR = 1 };
+
+// ---------------------------------------------------------------- Ereignisse
+struct __attribute__((packed)) Event {
+  uint32_t seq;
+  uint32_t epoch;
+  uint8_t proj;
+  uint8_t art;
+};
+static const int MAX_EVENTS = 300;
+static Event events[MAX_EVENTS];
+static int eventCount = 0;
+static uint32_t nextSeq = 1;
+
+// ---------------------------------------------------------------- Einstellungen
+static uint8_t colors[NUM_PROJ][3] = {
+  {230, 70, 70}, {60, 200, 90}, {74, 124, 240}, {240, 200, 20}, {170, 50, 220}, {140, 140, 140}};
+static uint8_t brightness = 120;
+static uint8_t pauseProj = 5;
+static uint8_t ledStart = 0;      // LED, bei der Projekt 1 beginnt
+static uint8_t ausrichtBits = 0;
+
+static uint8_t aktuell = KEINS;   // laufendes Projekt
+static uint8_t letztes = KEINS;   // zuletzt gelaufenes Projekt (zum Weitermachen)
+
+Preferences prefs;
+Adafruit_NeoPixel ring(NUM_LEDS, PIN_LED_DATA, NEO_GRB + NEO_KHZ800);
+
+NimBLECharacteristic* chState = nullptr;
+NimBLECharacteristic* chEvent = nullptr;
+static volatile bool connected = false;
+
+struct Cmd { uint8_t len; uint8_t data[24]; };
+static QueueHandle_t cmdQueue;
+
+// ---------------------------------------------------------------- Zeit
+static uint32_t nowEpoch() {
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  return (uint32_t)tv.tv_sec;
+}
+static bool timeValid() { return nowEpoch() > 1600000000UL; }
+
+// ---------------------------------------------------------------- Speicher
+static void saveEvents() {
+  prefs.putBytes("ev", events, sizeof(Event) * eventCount);
+  prefs.putUInt("evn", eventCount);
+  prefs.putUInt("seq", nextSeq);
+}
+
+static void saveLauf() {
+  prefs.putUChar("akt", aktuell);
+  prefs.putUChar("let", letztes);
+}
+
+static void loadAll() {
+  prefs.begin("buzzer", false);
+  eventCount = prefs.getUInt("evn", 0);
+  if (eventCount > MAX_EVENTS) eventCount = 0;
+  if (eventCount > 0) prefs.getBytes("ev", events, sizeof(Event) * eventCount);
+  nextSeq = prefs.getUInt("seq", 1);
+  if (prefs.isKey("col")) prefs.getBytes("col", colors, sizeof(colors));
+  brightness = prefs.getUChar("bri", brightness);
+  pauseProj = prefs.getUChar("pause", pauseProj);
+  ledStart = prefs.getUChar("start", ledStart) % NUM_LEDS;
+  ausrichtBits = prefs.getUChar("bits", ausrichtBits);
+  aktuell = prefs.getUChar("akt", KEINS);
+  letztes = prefs.getUChar("let", KEINS);
+  if (aktuell >= NUM_PROJ) aktuell = KEINS;
+  if (letztes >= NUM_PROJ) letztes = KEINS;
+}
+
+// ---------------------------------------------------------------- Drehgeber
+// Jeder gültige Wechsel der beiden Signale zählt eine Viertelraste.
+static const int8_t ENC_TAB[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+static volatile uint8_t encAlt = 0;
+static volatile int16_t encViertel = 0;
+static portMUX_TYPE encMux = portMUX_INITIALIZER_UNLOCKED;
+
+static void IRAM_ATTR encIsr() {
+  uint8_t s = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
+  portENTER_CRITICAL_ISR(&encMux);
+  encViertel += ENC_TAB[(encAlt << 2) | s];
+  encAlt = s;
+  portEXIT_CRITICAL_ISR(&encMux);
+}
+
+// Ganze Rasten seit dem letzten Aufruf (Rest bleibt stehen)
+static int encRasten() {
+  int proRaste = (ausrichtBits & 4) ? 2 : 4;
+  portENTER_CRITICAL(&encMux);
+  int r = encViertel / proRaste;
+  encViertel -= r * proRaste;
+  portEXIT_CRITICAL(&encMux);
+  return (ausrichtBits & 2) ? -r : r;
+}
+
+// ---------------------------------------------------------------- Taster
+static const uint32_t LANG_MS = 1000;
+static bool tasteStabil = false, tasteRoh = false;
+static uint32_t tasteWechsel = 0, tasteSeit = 0;
+static bool langAusgeloest = false;
+
+enum TastenEreignis { T_NICHTS, T_KURZ, T_LANG };
+
+static TastenEreignis tasterLesen() {
+  uint32_t now = millis();
+  bool roh = digitalRead(PIN_TASTER) == LOW;
+  if (roh != tasteRoh) { tasteRoh = roh; tasteWechsel = now; }
+  if (roh != tasteStabil && now - tasteWechsel >= 25) {
+    tasteStabil = roh;
+    if (roh) { tasteSeit = now; langAusgeloest = false; }
+    else if (!langAusgeloest) return T_KURZ;
+  }
+  if (tasteStabil && !langAusgeloest && now - tasteSeit >= LANG_MS) {
+    langAusgeloest = true;
+    return T_LANG;
+  }
+  return T_NICHTS;
+}
+
+// ---------------------------------------------------------------- LED-Ring
+static uint8_t px[NUM_LEDS][3];
+static uint8_t pxAlt[NUM_LEDS][3];
+
+static int ledIndex(int i) {  // logische Position 0..23 im Uhrzeigersinn → LED am Ring
+  int k = (ausrichtBits & 1) ? -i : i;
+  return ((ledStart + k) % NUM_LEDS + NUM_LEDS) % NUM_LEDS;
+}
+
+static void setzen(int pos, const uint8_t* c, int level) {  // level 0..255
+  uint8_t* p = px[ledIndex(pos)];
+  int l = level * brightness / 255;
+  for (int k = 0; k < 3; k++) p[k] = c[k] * l / 255;
+}
+
+static void projektSetzen(int proj, int level) {
+  for (int j = 0; j < LED_PRO_PROJ; j++) setzen(proj * LED_PRO_PROJ + j, colors[proj], level);
+}
+
+static void ringFuellen(const uint8_t* c, int level) {
+  for (int i = 0; i < NUM_LEDS; i++) setzen(i, c, level);
+}
+
+static void ausgeben() {
+  uint32_t summe = 0;
+  for (int i = 0; i < NUM_LEDS; i++) summe += px[i][0] + px[i][1] + px[i][2];
+  if (summe > KANAL_SUMME_MAX) {
+    for (int i = 0; i < NUM_LEDS; i++)
+      for (int k = 0; k < 3; k++) px[i][k] = px[i][k] * KANAL_SUMME_MAX / summe;
+  }
+  if (memcmp(px, pxAlt, sizeof(px)) == 0) return;
+  memcpy(pxAlt, px, sizeof(px));
+  for (int i = 0; i < NUM_LEDS; i++) ring.setPixelColor(i, ring.Color(px[i][0], px[i][1], px[i][2]));
+  ring.show();
+}
+
+// ---------------------------------------------------------------- Anzeige-Zustand
+enum Modus { ANZEIGE, AUSWAHL };
+static Modus modus = ANZEIGE;
+static int auswahl = 0;
+static uint32_t auswahlBis = 0;
+static const uint32_t AUSWAHL_MS = 8000;
+
+enum Effekt { E_KEINER, E_START, E_STOPP, E_KORREKTUR, E_HALLO };
+static Effekt effekt = E_HALLO;
+static uint32_t effektStart = 0;
+static uint8_t effektFarbe[3] = {0, 0, 0};
+static int effektProj = 0;
+
+static int zeigeProj = -1;       // von der App: Projekt zeigen (Projekte-Seite, Kalibrieren)
+static uint32_t zeigeBis = 0;
+static uint32_t letzteLokaleAktion = 0;
+
+static void effektStarten(Effekt e, int proj) {
+  effekt = e;
+  effektStart = millis();
+  effektProj = proj;
+  if (proj >= 0 && proj < NUM_PROJ) memcpy(effektFarbe, colors[proj], 3);
+}
+
+static void zeichnen() {
+  uint32_t now = millis();
+  memset(px, 0, sizeof(px));
+
+  if (zeigeProj >= 0) {
+    if (now < zeigeBis) { projektSetzen(zeigeProj, 255); ausgeben(); return; }
+    zeigeProj = -1;
+  }
+
+  if (modus == AUSWAHL) {
+    for (int p = 0; p < NUM_PROJ; p++) projektSetzen(p, p == auswahl ? 255 : 28);
+    // laufendes Projekt mit einem hellen Punkt in der Mitte seines Abschnitts markieren
+    if (aktuell != KEINS && aktuell != auswahl) {
+      static const uint8_t weiss[3] = {255, 255, 255};
+      setzen(aktuell * LED_PRO_PROJ + LED_PRO_PROJ / 2, weiss, 70);
+    }
+    ausgeben();
+    return;
+  }
+
+  uint32_t t = now - effektStart;
+  switch (effekt) {
+    case E_HALLO: {  // nach dem Einschalten einmal reihum alle Projektfarben
+      if (t < 900) {
+        int bis = t * NUM_LEDS / 900;
+        for (int i = 0; i <= bis && i < NUM_LEDS; i++) setzen(i, colors[i / LED_PRO_PROJ], 200);
+        ausgeben();
+        return;
+      }
+      break;
+    }
+    case E_START: {  // im Uhrzeigersinn auffüllen
+      if (t < 450) {
+        int bis = t * NUM_LEDS / 450;
+        int ab = effektProj * LED_PRO_PROJ;
+        for (int i = 0; i <= bis && i < NUM_LEDS; i++) setzen(ab + i, effektFarbe, 255);
+        ausgeben();
+        return;
+      }
+      break;
+    }
+    case E_STOPP: {  // ausblenden
+      if (t < 700) { ringFuellen(effektFarbe, 255 - t * 255 / 700); ausgeben(); return; }
+      break;
+    }
+    case E_KORREKTUR: {  // dreimal blinken
+      if (t < 900) {
+        if ((t / 150) % 2 == 0) ringFuellen(effektFarbe, 255);
+        ausgeben();
+        return;
+      }
+      break;
+    }
+    default: break;
+  }
+  effekt = E_KEINER;
+
+  if (aktuell != KEINS) ringFuellen(colors[aktuell], 255);
+  ausgeben();
+}
+
+// ---------------------------------------------------------------- BLE
+static void updateStateChar(bool notify) {
+  if (!chState) return;
+  uint8_t buf[3] = {aktuell, letztes, (uint8_t)(timeValid() ? 1 : 0)};
+  chState->setValue(buf, sizeof(buf));
+  if (notify && connected) chState->notify();
+}
+
+static void sendEvent(const Event& e) {
+  if (!connected || !chEvent) return;
+  chEvent->setValue((uint8_t*)&e, sizeof(Event));
+  chEvent->notify();
+}
+
+class ServerCB : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* s, ble_gap_conn_desc* desc) override {
+    connected = true;
+    s->updateConnParams(desc->conn_handle, 24, 48, 0, 400);
+  }
+  void onDisconnect(NimBLEServer* s) override {
+    connected = false;
+    NimBLEDevice::startAdvertising();
+  }
+};
+
+class ControlCB : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* c) override {
+    NimBLEAttValue v = c->getValue();
+    Cmd cmd;
+    cmd.len = (uint8_t)min((size_t)sizeof(cmd.data), (size_t)v.length());
+    memcpy(cmd.data, v.data(), cmd.len);
+    xQueueSend(cmdQueue, &cmd, 0);
+  }
+};
+
+static void setupBle() {
+  NimBLEDevice::init("Zeitbuzzer");
+  NimBLEDevice::setPower(ESP_PWR_LVL_P3);
+  NimBLEDevice::setMTU(185);
+  NimBLEServer* server = NimBLEDevice::createServer();
+  server->setCallbacks(new ServerCB());
+
+  NimBLEService* svc = server->createService(UUID_SERVICE);
+  chState = svc->createCharacteristic(UUID_STATE, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  chEvent = svc->createCharacteristic(UUID_EVENT, NIMBLE_PROPERTY::NOTIFY);
+  NimBLECharacteristic* chCtrl = svc->createCharacteristic(
+    UUID_CONTROL, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+  chCtrl->setCallbacks(new ControlCB());
+  NimBLECharacteristic* chInfo = svc->createCharacteristic(UUID_INFO, NIMBLE_PROPERTY::READ);
+  chInfo->setValue(FW_VERSION);
+  svc->start();
+
+  updateStateChar(false);
+
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->addServiceUUID(UUID_SERVICE);
+  adv->setScanResponse(true);
+  adv->setMinInterval(160);   // 100 ms – hängt am USB, Strom ist egal
+  adv->setMaxInterval(320);   // 200 ms
+  adv->start();
+}
+
+// ---------------------------------------------------------------- Ereignis anlegen
+static void addEvent(uint8_t proj, uint8_t art) {
+  if (eventCount >= MAX_EVENTS) {  // voll: ältestes verwerfen
+    memmove(events, events + 1, sizeof(Event) * (MAX_EVENTS - 1));
+    eventCount--;
+  }
+  Event e{nextSeq++, nowEpoch(), proj, art};
+  events[eventCount++] = e;
+  saveEvents();
+  sendEvent(e);
+}
+
+// ---------------------------------------------------------------- Aktionen
+static void starten(int p) {
+  if (p == pauseProj) return;
+  aktuell = p;
+  letztes = p;
+  addEvent(p, ART_WECHSEL);
+  saveLauf();
+  updateStateChar(true);
+  effektStarten(E_START, p);
+  letzteLokaleAktion = millis();
+}
+
+static void anhalten() {
+  if (aktuell == KEINS) return;
+  int war = aktuell;
+  aktuell = KEINS;
+  addEvent(STOPP, ART_WECHSEL);
+  saveLauf();
+  updateStateChar(true);
+  effektStarten(E_STOPP, war);
+  letzteLokaleAktion = millis();
+}
+
+static void korrigieren(int p) {
+  addEvent(p, ART_KORREKTUR);
+  if (p == pauseProj) {
+    aktuell = KEINS;
+  } else {
+    aktuell = p;
+    letztes = p;
+  }
+  saveLauf();
+  updateStateChar(true);
+  effektStarten(E_KORREKTUR, p);
+  letzteLokaleAktion = millis();
+}
+
+// ---------------------------------------------------------------- WLAN-Update
+static void runUpdateMode() {
+  NimBLEDevice::deinit(true);
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP("Zeitbuzzer-Update", "zeitbuzzer");
+  WebServer web(80);
+  web.on("/", HTTP_GET, [&]() {
+    web.send(200, "text/html",
+      "<meta name=viewport content='width=device-width'><h2>Zeitbuzzer " FW_VERSION "</h2>"
+      "<form method=POST action=/update enctype=multipart/form-data>"
+      "<input type=file name=f accept=.bin><br><br><input type=submit value='Firmware hochladen'></form>");
+  });
+  web.on("/update", HTTP_POST,
+    [&]() {
+      web.send(200, "text/plain", Update.hasError() ? "Fehler beim Update" : "OK - Buzzer startet neu");
+      delay(500);
+      ESP.restart();
+    },
+    [&]() {
+      HTTPUpload& up = web.upload();
+      if (up.status == UPLOAD_FILE_START) Update.begin(UPDATE_SIZE_UNKNOWN);
+      else if (up.status == UPLOAD_FILE_WRITE) Update.write(up.buf, up.currentSize);
+      else if (up.status == UPLOAD_FILE_END) Update.end(true);
+    });
+  web.begin();
+  static const uint8_t blau[3] = {0, 0, 255};
+  uint32_t start = millis();
+  while (millis() - start < 10UL * 60 * 1000) {  // 10 Minuten
+    web.handleClient();
+    memset(px, 0, sizeof(px));
+    if ((millis() / 500) % 2 == 0) for (int i = 0; i < NUM_LEDS; i += 2) setzen(i, blau, 120);
+    ausgeben();
+    delay(2);
+  }
+  ESP.restart();
+}
+
+// ---------------------------------------------------------------- Befehle
+static int dumpIndex = -1;
+static uint32_t lastDumpSend = 0;
+
+static void handleCmd(const Cmd& c) {
+  if (c.len == 0) return;
+  const uint8_t* d = c.data + 1;
+  switch (c.data[0]) {
+    case CMD_SET_TIME: {
+      if (c.len < 5) break;
+      uint32_t t; memcpy(&t, d, 4);
+      int64_t offset = (int64_t)t - (int64_t)nowEpoch();
+      // Ereignisse ohne gültige Uhrzeit (vor der ersten Verbindung) nachträglich richtigstellen
+      bool changed = false;
+      for (int i = 0; i < eventCount; i++) {
+        if (events[i].epoch < 1600000000UL) { events[i].epoch = (uint32_t)(events[i].epoch + offset); changed = true; }
+      }
+      if (changed) saveEvents();
+      struct timeval tv = {(time_t)t, 0};
+      settimeofday(&tv, nullptr);
+      updateStateChar(true);
+      break;
+    }
+    case CMD_DUMP:
+      dumpIndex = 0;
+      break;
+    case CMD_ACK: {
+      if (c.len < 5) break;
+      uint32_t s; memcpy(&s, d, 4);
+      int keep = 0;
+      for (int i = 0; i < eventCount; i++) if (events[i].seq > s) events[keep++] = events[i];
+      if (keep != eventCount) { eventCount = keep; saveEvents(); }
+      if (dumpIndex > eventCount) dumpIndex = eventCount;
+      break;
+    }
+    case CMD_COLORS:
+      if (c.len < 1 + NUM_PROJ * 3) break;
+      if (memcmp(colors, d, sizeof(colors)) != 0) {
+        memcpy(colors, d, sizeof(colors));
+        prefs.putBytes("col", colors, sizeof(colors));
+      }
+      break;
+    case CMD_SHOW_FACE:
+      if (c.len < 2) break;
+      if (d[0] >= NUM_PROJ) { zeigeProj = -1; break; }
+      zeigeProj = d[0];
+      zeigeBis = millis() + 60000;
+      break;
+    case CMD_LIGHT:
+      if (c.len < 2) break;
+      if (brightness != max((uint8_t)10, d[0])) {
+        brightness = max((uint8_t)10, d[0]);
+        prefs.putUChar("bri", brightness);
+      }
+      break;
+    case CMD_PAUSE_FACE:
+      if (c.len < 2) break;
+      if (pauseProj != d[0]) {
+        pauseProj = d[0];
+        prefs.putUChar("pause", pauseProj);
+      }
+      break;
+    case CMD_UPDATE:
+      runUpdateMode();
+      break;
+    case CMD_AKTUELL: {
+      if (c.len < 3) break;
+      // Kurz nach einer Eingabe am Buzzer gilt der eigene Stand, die App holt gleich auf
+      if (millis() - letzteLokaleAktion < 1500) break;
+      uint8_t a = d[0] < NUM_PROJ && d[0] != pauseProj ? d[0] : KEINS;
+      uint8_t l = d[1] < NUM_PROJ ? d[1] : letztes;
+      if (a != aktuell || l != letztes) {
+        aktuell = a;
+        letztes = l;
+        saveLauf();
+        updateStateChar(true);
+      }
+      break;
+    }
+    case CMD_AUSRICHT:
+      if (c.len < 3) break;
+      ledStart = d[0] % NUM_LEDS;
+      ausrichtBits = d[1];
+      prefs.putUChar("start", ledStart);
+      prefs.putUChar("bits", ausrichtBits);
+      // Vorschau: Auswahl mit Projekt 1, so sieht man, wo es beginnt und wie herum es geht
+      modus = AUSWAHL;
+      auswahl = 0;
+      auswahlBis = millis() + 5000;
+      break;
+  }
+}
+
+static void pumpDump() {
+  if (dumpIndex < 0) return;
+  if (!connected) { dumpIndex = -1; return; }
+  if (millis() - lastDumpSend < 25) return;
+  if (dumpIndex >= eventCount) { dumpIndex = -1; return; }
+  sendEvent(events[dumpIndex++]);
+  lastDumpSend = millis();
+}
+
+// ---------------------------------------------------------------- Eingaben
+static void eingaben() {
+  uint32_t now = millis();
+
+  int r = encRasten();
+  if (r != 0) {
+    if (modus != AUSWAHL) {
+      // erste Raste öffnet nur die Auswahl, beim laufenden bzw. zuletzt gelaufenen Projekt
+      modus = AUSWAHL;
+      auswahl = aktuell != KEINS ? aktuell : (letztes != KEINS ? letztes : 0);
+      if (r > 0) r--; else r++;
+    }
+    auswahl = ((auswahl + r) % NUM_PROJ + NUM_PROJ) % NUM_PROJ;
+    auswahlBis = now + AUSWAHL_MS;
+    effekt = E_KEINER;
+    zeigeProj = -1;
+  }
+
+  switch (tasterLesen()) {
+    case T_KURZ:
+      zeigeProj = -1;
+      if (modus == AUSWAHL) {
+        modus = ANZEIGE;
+        if (auswahl == pauseProj) anhalten();
+        else if (auswahl != aktuell) starten(auswahl);
+      } else if (aktuell != KEINS) {
+        anhalten();
+      } else if (letztes != KEINS && letztes != pauseProj) {
+        starten(letztes);
+      } else {
+        modus = AUSWAHL;  // noch nie etwas gelaufen: Auswahl zeigen
+        auswahl = 0;
+        auswahlBis = now + AUSWAHL_MS;
+      }
+      break;
+    case T_LANG:
+      if (modus == AUSWAHL) {
+        modus = ANZEIGE;
+        korrigieren(auswahl);
+      }
+      break;
+    default:
+      break;
+  }
+
+  if (modus == AUSWAHL && (int32_t)(now - auswahlBis) >= 0) modus = ANZEIGE;  // nichts gewählt
+}
+
+// ---------------------------------------------------------------- Setup / Loop
+void setup() {
+  Serial.begin(115200);
+  setCpuFrequencyMhz(80);
+  pinMode(PIN_ENC_A, INPUT_PULLUP);
+  pinMode(PIN_ENC_B, INPUT_PULLUP);
+  pinMode(PIN_TASTER, INPUT_PULLUP);
+
+  cmdQueue = xQueueCreate(16, sizeof(Cmd));
+  loadAll();
+
+  ring.begin();
+  ring.clear();
+  ring.show();
+  memset(pxAlt, 0, sizeof(pxAlt));
+
+  encAlt = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
+  attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), encIsr, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), encIsr, CHANGE);
+
+  effektStarten(E_HALLO, -1);
+  setupBle();
+}
+
+void loop() {
+  Cmd c;
+  while (xQueueReceive(cmdQueue, &c, 0) == pdTRUE) handleCmd(c);
+  pumpDump();
+  eingaben();
+  zeichnen();
+  delay(5);
+}

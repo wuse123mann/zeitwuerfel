@@ -71,7 +71,7 @@ private fun App() {
         Reiter("Heute", Icons.Outlined.Today),
         Reiter("Verlauf", Icons.Outlined.BarChart),
         Reiter("Projekte", Icons.Outlined.Palette),
-        Reiter("Würfel", Icons.Outlined.Bluetooth),
+        Reiter("Geräte", Icons.Outlined.Bluetooth),
     )
     var aktiv by rememberSaveable { mutableIntStateOf(0) }
 

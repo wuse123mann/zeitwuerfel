@@ -50,7 +50,8 @@ fun WuerfelSeite(db: Datenbank, einst: Einstellungen) {
     ) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(status.zustand.text, style = MaterialTheme.typography.titleLarge)
+                Text("Würfel", style = MaterialTheme.typography.titleLarge)
+                Text(status.zustand.text)
                 if (status.akku >= 0) Text("Akku: ${status.akku} %")
                 if (status.seite >= 0) Text("Oben liegt: Seite ${status.seite + 1}")
                 if (status.firmware.isNotEmpty()) Text("Firmware ${status.firmware}")
@@ -88,9 +89,12 @@ fun WuerfelSeite(db: Datenbank, einst: Einstellungen) {
                 Button({ kalibrieren = true }, Modifier.fillMaxWidth(), enabled = verbunden) { Text("Seiten kalibrieren") }
                 OutlinedButton({ update = true }, Modifier.fillMaxWidth(), enabled = verbunden) { Text("Firmware-Update per WLAN") }
                 OutlinedButton({ Verbindung.neuSuchen() }, Modifier.fillMaxWidth()) { Text("Anderen Würfel suchen") }
-                OutlinedButton({ allesLoeschen = true }, Modifier.fillMaxWidth()) { Text("Alle Zeiten löschen") }
             }
         }
+
+        BuzzerKarte(einst)
+
+        OutlinedButton({ allesLoeschen = true }, Modifier.fillMaxWidth()) { Text("Alle Zeiten löschen") }
     }
 
     if (kalibrieren) KalibrierDialog { kalibrieren = false }

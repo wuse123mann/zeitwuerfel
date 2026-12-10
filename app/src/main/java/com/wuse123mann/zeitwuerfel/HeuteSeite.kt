@@ -32,6 +32,7 @@ import java.time.LocalDate
 fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
     val version by db.version.collectAsState()
     val status by Verbindung.status.collectAsState()
+    val buzzer by Buzzer.status.collectAsState()
     val jetzt by jetztSekunden()
     val heute = LocalDate.now()
     val (von, bis) = tagesgrenzen(heute)
@@ -68,12 +69,13 @@ fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
                 )
                 Text("seit ${uhrzeit(letztes.zeit)}", color = schrift.copy(alpha = 0.8f))
             } else {
-                Text("Dreh den Würfel auf eine Seite, dann geht's los.", color = schrift)
+                Text("Dreh den Würfel auf eine Seite oder drück den Buzzer, dann geht's los.", color = schrift)
             }
         }
 
         Text(
-            status.zustand.text + (if (status.akku >= 0) " · Akku ${status.akku} %" else ""),
+            "Würfel: " + status.zustand.text + (if (status.akku >= 0) " · Akku ${status.akku} %" else "") +
+                (if (einst.buzzerAktiv) " · Buzzer: " + buzzer.zustand.text else ""),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

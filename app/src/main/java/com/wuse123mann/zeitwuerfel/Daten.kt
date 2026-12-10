@@ -82,6 +82,37 @@ class Einstellungen(context: Context) {
     var tagesziel: Float
         get() = p.getFloat("ziel", 7.7f)
         set(v) = p.edit().putFloat("ziel", v).apply()
+
+    // ---------------------------------------------------------------- Zeitbuzzer
+    var buzzerAktiv: Boolean
+        get() = p.getBoolean("buzzer", true)
+        set(v) = p.edit().putBoolean("buzzer", v).apply()
+
+    var buzzerAdresse: String?
+        get() = p.getString("buzzerAdresse", null)
+        set(v) = p.edit().putString("buzzerAdresse", v).apply()
+
+    var buzzerHelligkeit: Int
+        get() = p.getInt("buzzerHell", 120)
+        set(v) = p.edit().putInt("buzzerHell", v).apply()
+
+    /** LED, bei der Projekt 1 am Ring beginnt (0–23). */
+    var buzzerStartLed: Int
+        get() = p.getInt("buzzerStart", 0)
+        set(v) = p.edit().putInt("buzzerStart", v).apply()
+
+    var buzzerRingUmgekehrt: Boolean
+        get() = p.getBoolean("buzzerRingUm", false)
+        set(v) = p.edit().putBoolean("buzzerRingUm", v).apply()
+
+    var buzzerDrehUmgekehrt: Boolean
+        get() = p.getBoolean("buzzerDrehUm", false)
+        set(v) = p.edit().putBoolean("buzzerDrehUm", v).apply()
+
+    /** Für Drehgeber, die pro Raste nur zwei statt vier Signalwechsel liefern. */
+    var buzzerHalbeRasten: Boolean
+        get() = p.getBoolean("buzzerHalb", false)
+        set(v) = p.edit().putBoolean("buzzerHalb", v).apply()
 }
 
 class Datenbank private constructor(context: Context) :
@@ -162,6 +193,20 @@ class Datenbank private constructor(context: Context) :
     }
 
     fun letztes(): Ereignis? = lesen("1=1", arrayOf(), "zeit DESC", "1").firstOrNull()
+
+    /** Das zuletzt gelaufene echte Projekt (keine Pause), zum Weitermachen am Buzzer. */
+    fun letztesProjekt(): Ereignis? = lesen("pause = 0", arrayOf(), "zeit DESC", "1").firstOrNull()
+
+    /** Korrektur vom Buzzer: Der Abschnitt, der zur Zeit [zeit] lief, gehört zu einem anderen Projekt. */
+    fun korrigieren(zeit: Long, seite: Int, projekt: String, farbe: Int, pause: Boolean) {
+        val e = lesen("zeit <= ?", arrayOf(zeit.toString()), "zeit DESC", "1").firstOrNull() ?: return
+        if (e.seite == seite && e.projekt == projekt && e.pause == pause) return
+        try {
+            aendern(e.id, projekt, farbe, pause, seite)
+        } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            // gleiche Zeit + Seite gibt's schon – dann bleibt es, wie es ist
+        }
+    }
 
     /** Abschnitte, die den Zeitraum [von, bis) berühren, auf ihn zugeschnitten. Pausen sind nicht dabei. */
     fun abschnitte(von: Long, bis: Long, jetzt: Long = Instant.now().epochSecond): List<Abschnitt> {

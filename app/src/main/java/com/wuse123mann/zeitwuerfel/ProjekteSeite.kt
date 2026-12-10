@@ -51,14 +51,16 @@ fun ProjekteSeite(einst: Einstellungen) {
     var ziel by remember { mutableFloatStateOf(einst.tagesziel) }
     val scope = rememberCoroutineScope()
     val status by Verbindung.status.collectAsState()
+    val buzzer by Buzzer.status.collectAsState()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            "Jede Würfelseite ist ein Projekt. Mit der Glühbirne leuchtet die Seite am Würfel auf, " +
-                "so siehst du, welche gemeint ist.",
+            "Jede Würfelseite ist ein Projekt, am Buzzer sind es die sechs Abschnitte des Rings " +
+                "(Seite 1 beginnt oben). Mit der Glühbirne leuchtet die Seite am Würfel und der " +
+                "Abschnitt am Buzzer auf, so siehst du, welche gemeint ist.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -70,10 +72,14 @@ fun ProjekteSeite(einst: Einstellungen) {
                         IconButton({
                             scope.launch {
                                 Verbindung.befehl(Verbindung.CMD_SHOW_FACE, i)
+                                Buzzer.befehl(Buzzer.CMD_SHOW_FACE, i)
                                 delay(4000)
                                 Verbindung.befehl(Verbindung.CMD_SHOW_FACE, 0xFF)
+                                Buzzer.befehl(Buzzer.CMD_SHOW_FACE, 0xFF)
                             }
-                        }, enabled = status.zustand == Zustand.VERBUNDEN) { Icon(Icons.Outlined.Lightbulb, "Seite am Würfel zeigen") }
+                        }, enabled = status.zustand == Zustand.VERBUNDEN || buzzer.zustand == Zustand.VERBUNDEN) {
+                            Icon(Icons.Outlined.Lightbulb, "Seite am Würfel und Buzzer zeigen")
+                        }
                     }
                     OutlinedTextField(
                         value = s.name,
@@ -97,19 +103,19 @@ fun ProjekteSeite(einst: Einstellungen) {
                                     .clickable {
                                         seiten[i] = s.copy(farbe = f)
                                         einst.speichereSeite(i, seiten[i])
-                                        Verbindung.einstellungenSenden()
+                                        projekteSenden()
                                     }
                             )
                         }
                     }
                     Row(
                         Modifier.clickable {
-                            pause = i; einst.pauseSeite = i; Verbindung.einstellungenSenden()
+                            pause = i; einst.pauseSeite = i; projekteSenden()
                         },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(pause == i, null)
-                        Text("Pause-Seite (zählt nicht, Würfel schläft nach 5 min)")
+                        Text("Pause-Seite (zählt nicht, Würfel schläft nach 5 min, am Buzzer = Stopp)")
                     }
                 }
             }

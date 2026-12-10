@@ -19,7 +19,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** Hält die Verbindung zum Würfel auch im Hintergrund. */
+/** Hält die Verbindung zu Würfel und Buzzer auch im Hintergrund. */
 class WuerfelService : Service() {
 
     companion object {
@@ -47,11 +47,16 @@ class WuerfelService : Service() {
         )
         startForeground(NR, benachrichtigung(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         Verbindung.start(this)
+        if (Einstellungen(this).buzzerAktiv) Buzzer.start(this)
         val db = Datenbank.von(this)
         scope.launch {
-            combine(Verbindung.status, db.version) { _, _ -> }.collect {
+            combine(Verbindung.status, Buzzer.status, db.version) { _, _, _ -> }.collect {
                 nm.notify(NR, benachrichtigung())
             }
+        }
+        // Jede Änderung (Würfel, Buzzer oder in der App bearbeitet) zeigt der Buzzer-Ring an
+        scope.launch {
+            db.version.collect { Buzzer.aktuellSenden() }
         }
     }
 
@@ -60,12 +65,14 @@ class WuerfelService : Service() {
     override fun onDestroy() {
         scope.cancel()
         Verbindung.stopp()
+        Buzzer.stopp()
         super.onDestroy()
     }
 
     private fun benachrichtigung(): Notification {
         val letztes = Datenbank.von(this).letztes()
         val status = Verbindung.status.value
+        val buzzer = Buzzer.status.value
         val oeffnen = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
@@ -73,7 +80,10 @@ class WuerfelService : Service() {
             .setSmallIcon(R.drawable.ic_stat_wuerfel)
             .setContentIntent(oeffnen)
             .setOngoing(true)
-            .setSubText(status.zustand.text + if (status.akku >= 0) " · Akku ${status.akku} %" else "")
+            .setSubText(
+                "Würfel: " + status.zustand.text + (if (status.akku >= 0) " · Akku ${status.akku} %" else "") +
+                    if (buzzer.zustand == Zustand.VERBUNDEN) " · Buzzer verbunden" else ""
+            )
         if (letztes != null && !letztes.pause) {
             b.setContentTitle(letztes.projekt)
                 .setColor(letztes.farbe)
