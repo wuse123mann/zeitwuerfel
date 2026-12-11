@@ -153,11 +153,15 @@ object Buzzer : BleGeraet(
         handler.postDelayed(namenSpaeter, 1_000)
     }
 
-    /** Effekte am Ring bei Stopp: an/aus und Minuten bis aus (0 = immer). */
+    /** Ring bei Stopp: Modus (aus/Farbe/Effekte), Minuten bis aus (0 = immer), Farbe. */
     fun effekteSenden() {
         if (!bereit || !verbunden) return
         val m = einst.buzzerEffektMinuten.coerceIn(0, 65535)
-        befehl(CMD_EFFEKTE, if (einst.buzzerEffekte) 1 else 0, m and 0xFF, m shr 8)
+        val f = einst.buzzerPausenFarbe
+        befehl(
+            CMD_EFFEKTE, einst.buzzerPausenModus.coerceIn(0, 2), m and 0xFF, m shr 8,
+            (f shr 16) and 0xFF, (f shr 8) and 0xFF, f and 0xFF,
+        )
     }
 
     /** Startposition und Richtungen des Rings (zeigt am Buzzer kurz die Auswahl als Vorschau). */

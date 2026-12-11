@@ -9,6 +9,16 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 /** Einstellungen für den Zeitbuzzer (timeBuzzer-Nachbau). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BuzzerKarte(einst: Einstellungen) {
     val ctx = LocalContext.current
@@ -52,7 +63,8 @@ fun BuzzerKarte(einst: Einstellungen) {
     var drehUm by remember { mutableStateOf(einst.buzzerDrehUmgekehrt) }
     var halb by remember { mutableStateOf(einst.buzzerHalbeRasten) }
     var update by remember { mutableStateOf(false) }
-    var effekte by remember { mutableStateOf(einst.buzzerEffekte) }
+    var pausenModus by remember { mutableIntStateOf(einst.buzzerPausenModus) }
+    var pausenFarbe by remember { mutableIntStateOf(einst.buzzerPausenFarbe) }
     var effektMin by remember { mutableIntStateOf(einst.buzzerEffektMinuten) }
     var wlanDialog by remember { mutableStateOf<String?>(null) }  // null = zu, "" = neu, sonst Name
 
@@ -84,10 +96,36 @@ fun BuzzerKarte(einst: Einstellungen) {
             )
 
             HorizontalDivider()
-            SchalterZeile("Effekte bei Stopp", "Regenbogen, Komet, Funkeln, Feuer … wechseln zufällig", effekte, true) {
-                effekte = it; einst.buzzerEffekte = it; Buzzer.effekteSenden()
+            Text("Ring bei Stopp", style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "Aus", 1 to "Eigene Farbe", 2 to "Zufällige Effekte").forEach { (m, text) ->
+                    FilterChip(
+                        selected = pausenModus == m,
+                        onClick = { pausenModus = m; einst.buzzerPausenModus = m; Buzzer.effekteSenden() },
+                        label = { Text(text) },
+                    )
+                }
             }
-            if (effekte) {
+            if (pausenModus == 1) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Farben.auswahl.forEach { f ->
+                        Box(
+                            Modifier.size(32.dp).clip(CircleShape).background(Color(f))
+                                .then(
+                                    if (f == pausenFarbe) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                    else Modifier
+                                )
+                                .clickable { pausenFarbe = f; einst.buzzerPausenFarbe = f; Buzzer.effekteSenden() }
+                        )
+                    }
+                }
+            }
+            if (pausenModus == 2) Text(
+                "Regenbogen, Komet, Atmen, Funkeln, Feuer, Scanner und Farbrad wechseln zufällig alle 40 s.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (pausenModus != 0) {
                 Text("Ausschalten nach", style = MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(15 to "15 min", 60 to "1 h", 240 to "4 h", 0 to "nie").forEach { (m, text) ->
@@ -99,7 +137,7 @@ fun BuzzerKarte(einst: Einstellungen) {
                     }
                 }
                 Text(
-                    "Drehen am Knopf startet die Effekte wieder.",
+                    "Drehen am Knopf schaltet den Ring wieder ein.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

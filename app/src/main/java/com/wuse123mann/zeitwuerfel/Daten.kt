@@ -106,12 +106,17 @@ class Einstellungen(context: Context) {
         get() = p.getInt("pause", 5).coerceIn(0, anzahl - 1)
         set(v) = p.edit().putInt("pause", v).apply()
 
-    /** Effekte am Ring, solange gestoppt ist. */
-    var buzzerEffekte: Boolean
-        get() = p.getBoolean("effekte", true)
-        set(v) = p.edit().putBoolean("effekte", v).apply()
+    /** Ring bei Stopp: 0 = aus, 1 = eigene Farbe, 2 = zufällige Effekte. */
+    var buzzerPausenModus: Int
+        get() = p.getInt("pausenModus", if (p.getBoolean("effekte", true)) 2 else 0)
+        set(v) = p.edit().putInt("pausenModus", v).apply()
 
-    /** Nach so vielen Minuten Stopp gehen die Effekte aus (0 = immer an). */
+    /** Farbe für den Ring bei Stopp (wenn [buzzerPausenModus] = 1). */
+    var buzzerPausenFarbe: Int
+        get() = p.getInt("pausenFarbe", Farben.auswahl[7])
+        set(v) = p.edit().putInt("pausenFarbe", v).apply()
+
+    /** Nach so vielen Minuten Stopp geht der Ring aus (0 = immer an). */
     var buzzerEffektMinuten: Int
         get() = p.getInt("effektMin", 60)
         set(v) = p.edit().putInt("effektMin", v).apply()

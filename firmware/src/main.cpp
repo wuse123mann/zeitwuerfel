@@ -11,7 +11,8 @@
 //  * Lang drücken (1 s) in der Auswahl korrigiert: Die Zeit seit dem letzten Wechsel gehört
 //    dann zum gewählten Projekt, ohne neuen Startzeitpunkt.
 //  * Läuft ein Projekt, leuchtet der ganze Ring in seiner Farbe und das Display zeigt den Namen.
-//    Gestoppt laufen am Ring zufällig wechselnde Effekte (in der App abschaltbar, mit Zeitlimit),
+//    Gestoppt zeigt der Ring je nach App-Einstellung nichts, eine eigene Farbe oder zufällig
+//    wechselnde Effekte (mit Zeitlimit),
 //    das Display zeigt kurz „Gestoppt“ und geht dann aus.
 //
 // Optional verbindet er sich mit einem WLAN (bis zu 5 gespeichert, z. B. Büro und Home-Office; er
@@ -73,7 +74,7 @@ enum : uint8_t {
   CMD_WLAN       = 0x0F,  // u8 Länge, SSID, u8 Länge, Passwort: hinzufügen/ändern (SSID leer = alle vergessen)
   CMD_WLAN_WEG   = 0x10,  // u8 Länge, SSID: dieses WLAN vergessen
   CMD_PROJEKTE   = 0x11,  // u8 Anzahl (2–12), dann je Projekt r,g,b
-  CMD_EFFEKTE    = 0x12,  // u8 an/aus, u16 Minuten bis aus (0 = immer)
+  CMD_EFFEKTE    = 0x12,  // u8 Modus (0 aus, 1 Farbe, 2 Effekte), u16 Minuten bis aus (0 = immer), r, g, b
 };
 
 enum : uint8_t { WLAN_AUS = 0, WLAN_VERBINDE = 1, WLAN_VERBUNDEN = 2, WLAN_FEHLER = 3 };
@@ -96,7 +97,9 @@ static uint32_t nextSeq = 1;
 static uint8_t colors[MAX_PROJ][3] = {
   {230, 70, 70}, {60, 200, 90}, {74, 124, 240}, {240, 200, 20}, {170, 50, 220}, {140, 140, 140},
   {240, 140, 40}, {40, 200, 180}, {50, 170, 240}, {120, 80, 230}, {230, 60, 160}, {140, 210, 60}};
-static bool effekteAn = true;
+enum : uint8_t { PAUSE_AUS = 0, PAUSE_FARBE = 1, PAUSE_EFFEKTE = 2 };
+static uint8_t pausenModus = PAUSE_EFFEKTE;
+static uint8_t pausenFarbe[3] = {74, 124, 240};
 static uint16_t effekteMinuten = 60;   // nach so vielen Minuten Stopp aus, 0 = immer
 static uint8_t brightness = 120;
 static uint8_t pauseProj = 5;
@@ -281,7 +284,8 @@ static void loadAll() {
   aktuell = prefs.getUChar("akt", KEINS);
   letztes = prefs.getUChar("let", KEINS);
   numProj = constrain(prefs.getUChar("np", 6), 2, MAX_PROJ);
-  effekteAn = prefs.getBool("eff", true);
+  pausenModus = prefs.getUChar("pmod", prefs.getBool("eff", true) ? PAUSE_EFFEKTE : PAUSE_AUS);
+  if (prefs.isKey("pfar")) prefs.getBytes("pfar", pausenFarbe, 3);
   effekteMinuten = prefs.getUShort("effmin", 60);
   if (aktuell >= numProj) aktuell = KEINS;
   if (letztes >= numProj) letztes = KEINS;
@@ -423,7 +427,7 @@ static void hsv(uint16_t h, uint8_t* rgb) {
 }
 
 static bool schonerAktiv(uint32_t now) {
-  if (!effekteAn || aktuell != KEINS || modus != ANZEIGE || zeigeProj >= 0) return false;
+  if (pausenModus == PAUSE_AUS || aktuell != KEINS || modus != ANZEIGE || zeigeProj >= 0) return false;
   if (gestopptMs == 0) gestopptMs = now;
   uint32_t seit = now - gestopptMs;
   if (seit < 3000) return false;                                     // erst nach dem Ausblenden
@@ -560,7 +564,12 @@ static void zeichnen() {
     ringFuellen(colors[aktuell], 255);
     gestopptMs = 0;
   } else if (schonerAktiv(now)) {
-    schonerZeichnen(now);
+    if (pausenModus == PAUSE_FARBE) {
+      uint32_t seit = now - gestopptMs - 3000;          // sanft einblenden
+      ringFuellen(pausenFarbe, 150 * min((uint32_t)1000, seit) / 1000);
+    } else {
+      schonerZeichnen(now);
+    }
   } else {
     schonerNr = -1;
   }
@@ -926,9 +935,13 @@ static void handleCmd(const Cmd& c) {
     }
     case CMD_EFFEKTE:
       if (c.len < 4) break;
-      effekteAn = d[0] != 0;
+      pausenModus = min((int)d[0], (int)PAUSE_EFFEKTE);
       effekteMinuten = d[1] | (d[2] << 8);
-      prefs.putBool("eff", effekteAn);
+      if (c.len >= 7) {
+        memcpy(pausenFarbe, d + 3, 3);
+        prefs.putBytes("pfar", pausenFarbe, 3);
+      }
+      prefs.putUChar("pmod", pausenModus);
       prefs.putUShort("effmin", effekteMinuten);
       gestopptMs = 0;   // Zeitlimit neu starten, damit man die Änderung sieht
       break;
