@@ -129,5 +129,7 @@ fun ProjekteSeite(einst: Einstellungen) {
                 )
             }
         }
+
+        MailKarte(einst)
     }
 }

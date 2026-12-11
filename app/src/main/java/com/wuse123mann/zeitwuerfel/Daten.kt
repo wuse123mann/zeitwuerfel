@@ -72,6 +72,11 @@ class Einstellungen(context: Context) {
         get() = p.getFloat("ziel", 7.7f)
         set(v) = p.edit().putFloat("ziel", v).apply()
 
+    /** Paket der Mail-App für „Per Mail an …“ (null = jedes Mal fragen). */
+    var mailApp: String?
+        get() = p.getString("mailApp", null)
+        set(v) = p.edit().putString("mailApp", v).apply()
+
     /** Empfänger für „Per Mail an …“ im Wochenbericht. */
     var berichtMail: String?
         get() = p.getString("berichtMail", null)

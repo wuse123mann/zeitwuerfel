@@ -42,6 +42,8 @@ wenn ein WLAN eingerichtet ist, zusätzlich per NTP aus dem Internet.
   *CSV teilen* als Tabelle für Excel mit allen Einträgen und Projekt × Wochentag (Dezimalkomma).
   *Per Mail an …* öffnet mit einem Klick die Mail-App mit gespeichertem Empfänger, Betreff, Bericht als
   Text und CSV im Anhang – nur noch auf Senden tippen. Die Adresse gibst du beim ersten Mal ein.
+* **Projekte**: ganz unten **Wochenbericht per Mail** mit Empfänger und **Mail-App** (z. B. FairEmail;
+  „Jedes Mal fragen“ zeigt stattdessen die Auswahl von Android)
 * **Projekte**: Namen und Farben der sechs Projekte, Stopp-Feld, Tagesziel
 * **Buzzer**: Verbindung, Helligkeit, Ring ausrichten, WLAN einrichten, Firmware-Update per WLAN
 

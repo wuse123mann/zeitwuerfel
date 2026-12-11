@@ -3,6 +3,7 @@
 package com.wuse123mann.zeitwuerfel
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -169,7 +170,7 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
                 }
                 val adresse = mailAdresse
                 Button(
-                    { if (adresse.isNullOrBlank()) mailDialog = true else perMail(ctx, db, montag, adresse) },
+                    { if (adresse.isNullOrBlank()) mailDialog = true else perMail(ctx, db, einst, montag, adresse) },
                     Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Filled.Email, null); Spacer(Modifier.width(8.dp))
@@ -256,7 +257,7 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
             title = { Text("Wochenbericht per Mail") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("An diese Adresse geht der Bericht mit der CSV-Datei im Anhang. Deine Mail-App öffnet sich fertig ausgefüllt.")
+                    Text("An diese Adresse geht der Bericht mit der CSV-Datei im Anhang. Deine Mail-App öffnet sich fertig ausgefüllt. Welche Mail-App, stellst du unter Projekte ein.")
                     OutlinedTextField(
                         text, { text = it }, label = { Text("E-Mail-Adresse") }, singleLine = true,
                         isError = text.isNotBlank() && !gueltig,
@@ -270,7 +271,7 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
                     einst.berichtMail = a
                     mailAdresse = a
                     mailDialog = false
-                    perMail(ctx, db, LocalDate.parse(tagText).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)), a)
+                    perMail(ctx, db, einst, LocalDate.parse(tagText).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)), a)
                 }, enabled = gueltig) { Text("Speichern & senden") }
             },
             dismissButton = {
@@ -394,10 +395,10 @@ private fun berichtTeilen(ctx: Context, bericht: List<Wochenzeile>, montag: Loca
 }
 
 /**
- * Ein Klick: Mail-App öffnet sich mit Empfänger, Betreff, Bericht als Text und CSV im Anhang.
- * Nur noch auf Senden tippen.
+ * Ein Klick: Die gewählte Mail-App (Einstellung unter Projekte) öffnet sich mit Empfänger, Betreff,
+ * Bericht als Text und CSV im Anhang. Ohne gewählte App fragt Android, mit welcher.
  */
-private fun perMail(ctx: Context, db: Datenbank, montag: LocalDate, adresse: String) {
+private fun perMail(ctx: Context, db: Datenbank, einst: Einstellungen, montag: LocalDate, adresse: String) {
     val (von, _) = tagesgrenzen(montag)
     val (_, bis) = tagesgrenzen(montag.plusDays(6))
     val abschnitte = db.abschnitte(von, bis)
@@ -410,14 +411,19 @@ private fun perMail(ctx: Context, db: Datenbank, montag: LocalDate, adresse: Str
         putExtra(Intent.EXTRA_SUBJECT, "Zeiten KW $kw ${montag.year}")
         putExtra(Intent.EXTRA_TEXT, berichtText(bericht, montag, abschnitte.sumOf { it.dauer }))
         putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri("CSV", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        selector = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))  // nur Mail-Apps
     }
-    try {
-        ctx.startActivity(mail)
-    } catch (_: ActivityNotFoundException) {
-        Toast.makeText(ctx, "Keine Mail-App gefunden", Toast.LENGTH_LONG).show()
+    val paket = einst.mailApp
+    if (paket != null) {
+        try {
+            ctx.startActivity(Intent(mail).setPackage(paket))
+            return
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(ctx, "Gewählte Mail-App nicht gefunden – bitte unter Projekte neu wählen", Toast.LENGTH_LONG).show()
+        }
     }
+    ctx.startActivity(Intent.createChooser(mail, "Mail-App wählen"))
 }
 
 /** CSV über das Teilen-Menü. */
