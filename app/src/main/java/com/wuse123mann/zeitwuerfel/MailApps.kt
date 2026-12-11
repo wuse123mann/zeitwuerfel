@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -63,6 +64,7 @@ fun appName(ctx: Context, paket: String): String? = try {
 fun MailKarte(einst: Einstellungen) {
     val ctx = LocalContext.current
     var adresse by remember { mutableStateOf(einst.berichtMail ?: "") }
+    var gespeichert by remember { mutableStateOf(einst.berichtMail) }
     var paket by remember { mutableStateOf(einst.mailApp) }
     var auswahl by remember { mutableStateOf(false) }
     val gueltig = adresse.isBlank() || android.util.Patterns.EMAIL_ADDRESS.matcher(adresse.trim()).matches()
@@ -72,19 +74,37 @@ fun MailKarte(einst: Einstellungen) {
             Text("Wochenbericht per Mail", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 adresse,
-                {
-                    adresse = it
-                    val a = it.trim()
-                    if (a.isEmpty()) einst.berichtMail = null
-                    else if (android.util.Patterns.EMAIL_ADDRESS.matcher(a).matches()) einst.berichtMail = a
-                },
+                { adresse = it },
                 Modifier.fillMaxWidth(),
-                label = { Text("Empfänger") },
+                label = { Text("An (Empfänger)") },
                 singleLine = true,
                 isError = !gueltig,
-                supportingText = { if (!gueltig) Text("Keine gültige E-Mail-Adresse") },
+                supportingText = {
+                    when {
+                        !gueltig -> Text("Keine gültige E-Mail-Adresse")
+                        gespeichert != null && adresse.trim() == gespeichert -> Text("Gespeichert ✓")
+                        adresse.isBlank() && gespeichert == null -> Text("Noch keine Adresse gespeichert")
+                        else -> Text("Noch nicht gespeichert")
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    {
+                        val a = adresse.trim()
+                        einst.berichtMail = a
+                        gespeichert = a
+                        adresse = a
+                    },
+                    enabled = adresse.isNotBlank() && gueltig && adresse.trim() != gespeichert,
+                ) { Text("Speichern") }
+                if (gespeichert != null) OutlinedButton({
+                    einst.berichtMail = null
+                    gespeichert = null
+                    adresse = ""
+                }) { Text("Löschen") }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Mail-App")
