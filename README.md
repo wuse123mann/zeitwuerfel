@@ -1,7 +1,7 @@
 # Zeitbuzzer
 
 Ein timeBuzzer-Nachbau zur Zeiterfassung: ein runder Drehknopf für den Schreibtisch mit Lichtring
-und einem kleinen Display vorne. Drehen wählt eines von sechs Projekten, Drücken startet oder stoppt.
+und einem kleinen Display vorne. Drehen wählt eines von bis zu zwölf Projekten, Drücken startet oder stoppt.
 Der Ring leuchtet in der Farbe des laufenden Projekts, das Display zeigt seinen Namen. Die Zeiten
 landen per Bluetooth in der Android-App.
 
@@ -21,11 +21,11 @@ STL-Dateien.
 
 | Was | Wirkung |
 |---|---|
-| **Drehen** | öffnet die Auswahl: Der Ring zeigt die 6 Projekte als je 4 LEDs in ihren Farben, das gewählte leuchtet hell. Weiterdrehen wechselt. Ein weißer Punkt markiert das, was gerade läuft. Nach 8 s ohne Drücken schließt die Auswahl wieder. |
+| **Drehen** | öffnet die Auswahl: Der Ring zeigt die Projekte als Abschnitte in ihren Farben (bei 6 Projekten je 4 LEDs, bei 12 je 2), das gewählte leuchtet hell, das Display zeigt den Namen. Weiterdrehen wechselt. Ein weißer Punkt markiert das, was gerade läuft. Nach 8 s ohne Drücken schließt die Auswahl wieder. |
 | **Kurz drücken in der Auswahl** | startet das gewählte Projekt. Das Stopp-Feld stoppt. |
 | **Kurz drücken ohne Auswahl** | läuft etwas, wird gestoppt; sonst geht das zuletzt gelaufene Projekt weiter. |
 | **Lang drücken (1 s) in der Auswahl** | **Korrektur**: Die Zeit seit dem letzten Wechsel gehört zum gewählten Projekt, ohne neuen Startzeitpunkt. Praktisch, wenn du vergessen hast umzuschalten. Der Ring blinkt dreimal. |
-| **Ring leuchtet** | in der Farbe des laufenden Projekts. Aus heißt: gestoppt. |
+| **Ring leuchtet** | in der Farbe des laufenden Projekts. Gestoppt laufen zufällig wechselnde **Effekte** (Regenbogen, Komet, Atmen, Funkeln, Feuer, Scanner, Farbrad) – in der App abschaltbar und mit Zeitlimit (15 min, 1 h, 4 h oder nie); Drehen weckt sie wieder. |
 | **Display** | zeigt den Namen des laufenden Projekts, beim Drehen den des gewählten. Gestoppt steht kurz „Gestoppt“ da, dann geht es aus. Die Namen kommen aus der App. |
 
 Korrigierst du in der App etwas, schickt sie den Stand an den Buzzer, Ring und Display zeigen also
@@ -44,8 +44,8 @@ wenn ein WLAN eingerichtet ist, zusätzlich per NTP aus dem Internet.
   Text und CSV im Anhang – nur noch auf Senden tippen. Die Adresse gibst du beim ersten Mal ein.
 * **Projekte**: ganz unten **Wochenbericht per Mail**: Empfänger („An“) eingeben und *Speichern*, dazu die **Mail-App** (z. B. FairEmail;
   „Jedes Mal fragen“ zeigt stattdessen die Auswahl von Android)
-* **Projekte**: Namen und Farben der sechs Projekte, Stopp-Feld, Tagesziel
-* **Buzzer**: Verbindung, Helligkeit, Ring ausrichten, WLAN einrichten, Firmware-Update per WLAN
+* **Projekte**: 2 bis 12 Projekte mit Namen und Farbe (hinzufügen, löschen), Stopp-Feld, Tagesziel
+* **Buzzer**: Verbindung, Helligkeit, Effekte bei Stopp, Ring ausrichten, WLAN einrichten, Firmware-Update per WLAN
 
 Die App bleibt im Hintergrund verbunden (Benachrichtigung „Laufendes Projekt“) und startet nach einem
 Neustart des Handys von selbst.
@@ -180,8 +180,8 @@ Service `7a3e1001-2f5d-4c1b-9b0e-5a7c3e9d0001`, Gerätename `Zeitbuzzer`
 
 | Merkmal | UUID-Endung | Inhalt |
 |---|---|---|
-| Zustand | `…1002` read/notify | laufendes Projekt (0–5, 255 = keins), letztes Projekt, Uhr gültig, WLAN (0 aus, 1 verbindet, 2 verbunden, 3 Fehler), IP (4 Byte) |
+| Zustand | `…1002` read/notify | laufendes Projekt (0–11, 255 = keins), letztes Projekt, Uhr gültig, WLAN (0 aus, 1 verbindet, 2 verbunden, 3 Fehler), IP (4 Byte) |
 | Ereignis | `…1003` notify | seq (u32), Unix-Zeit (u32), Projekt (u8, `FE` = Stopp), Art (u8: 0 Wechsel, 1 Korrektur) |
-| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Stopp-Feld · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) · `0E` Projektname (u8 Projekt, UTF-8, max. 32 Byte) · `0F` WLAN speichern (u8 Länge + SSID, u8 Länge + Passwort; gleicher Name ändert, leere SSID = alle vergessen) · `10` WLAN vergessen (u8 Länge + SSID) |
+| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB (alt, nur Projekt 1–6) · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Stopp-Feld · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) · `0E` Projektname (u8 Projekt, UTF-8, max. 32 Byte) · `11` Projekte (u8 Anzahl 2–12, je r,g,b) · `12` Effekte (u8 an, u16 Minuten, 0 = immer) · `0F` WLAN speichern (u8 Länge + SSID, u8 Länge + Passwort; gleicher Name ändert, leere SSID = alle vergessen) · `10` WLAN vergessen (u8 Länge + SSID) |
 | Info | `…1005` read | Firmware-Version |
 | WLANs | `…1006` read/notify | Text, je Zeile ein WLAN: zuerst das verbundene (leer = keins), dann alle gespeicherten |

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
@@ -50,6 +52,8 @@ fun BuzzerKarte(einst: Einstellungen) {
     var drehUm by remember { mutableStateOf(einst.buzzerDrehUmgekehrt) }
     var halb by remember { mutableStateOf(einst.buzzerHalbeRasten) }
     var update by remember { mutableStateOf(false) }
+    var effekte by remember { mutableStateOf(einst.buzzerEffekte) }
+    var effektMin by remember { mutableIntStateOf(einst.buzzerEffektMinuten) }
     var wlanDialog by remember { mutableStateOf<String?>(null) }  // null = zu, "" = neu, sonst Name
 
     Card(Modifier.fillMaxWidth()) {
@@ -60,7 +64,7 @@ fun BuzzerKarte(einst: Einstellungen) {
                 Button({ BuzzerService.starten(ctx) }) { Text("Verbindung starten") }
             }
             if (verbunden) {
-                val name = if (status.seite in 0..5) einst.seiten()[status.seite].name else "nichts (gestoppt)"
+                val name = einst.seiten().getOrNull(status.seite)?.name ?: "nichts (gestoppt)"
                 Text("Läuft am Buzzer: $name")
             }
             if (status.firmware.isNotEmpty()) Text("Firmware ${status.firmware}")
@@ -78,6 +82,28 @@ fun BuzzerKarte(einst: Einstellungen) {
                 value = hell, onValueChange = { hell = it }, valueRange = 10f..255f,
                 onValueChangeFinished = { einst.buzzerHelligkeit = hell.toInt(); Buzzer.einstellungenSenden() },
             )
+
+            HorizontalDivider()
+            SchalterZeile("Effekte bei Stopp", "Regenbogen, Komet, Funkeln, Feuer … wechseln zufällig", effekte, true) {
+                effekte = it; einst.buzzerEffekte = it; Buzzer.effekteSenden()
+            }
+            if (effekte) {
+                Text("Ausschalten nach", style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(15 to "15 min", 60 to "1 h", 240 to "4 h", 0 to "nie").forEach { (m, text) ->
+                        FilterChip(
+                            selected = effektMin == m,
+                            onClick = { effektMin = m; einst.buzzerEffektMinuten = m; Buzzer.effekteSenden() },
+                            label = { Text(text) },
+                        )
+                    }
+                }
+                Text(
+                    "Drehen am Knopf startet die Effekte wieder.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             HorizontalDivider()
             Text("Ring ausrichten", style = MaterialTheme.typography.titleMedium)

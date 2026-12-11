@@ -294,7 +294,7 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
 }
 
 private fun projektVon(einst: Einstellungen, seite: Int): Triple<String, Int, Boolean> {
-    val s = einst.seiten()[seite]
+    val s = einst.seiten().let { it.getOrNull(seite) ?: it.first() }
     val pause = seite == einst.pauseSeite
     return Triple(if (pause) "Pause" else s.name, s.farbe, pause)
 }
@@ -311,7 +311,7 @@ private fun EintragDialog(
     val start = alt?.let { LocalDateTime.ofInstant(Instant.ofEpochSecond(it.zeit), zone) }
         ?: LocalDateTime.now().let { if (tag == LocalDate.now()) it else tag.atTime(8, 0) }
     val zeit = rememberTimePickerState(start.hour, start.minute, is24Hour = true)
-    var seite by remember { mutableIntStateOf(alt?.seite ?: 0) }
+    var seite by remember { mutableIntStateOf((alt?.seite ?: 0).takeIf { it < einst.anzahl } ?: 0) }
     var loeschenFragen by remember { mutableStateOf(false) }
     val db = Datenbank.von(LocalContext.current)
 

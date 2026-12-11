@@ -17,7 +17,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,14 +57,16 @@ fun ProjekteSeite(einst: Einstellungen) {
     var ziel by remember { mutableFloatStateOf(einst.tagesziel) }
     val scope = rememberCoroutineScope()
     val buzzer by Buzzer.status.collectAsState()
+    var loeschen by remember { mutableStateOf<Int?>(null) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            "Am Buzzer sind die sechs Projekte die Abschnitte des Lichtrings (Projekt 1 beginnt oben). " +
-                "Mit der Glühbirne leuchtet der Abschnitt am Buzzer auf, so siehst du, welcher gemeint ist.",
+            "Bis zu ${Einstellungen.MAX_PROJEKTE} Projekte: Am Buzzer teilen sie sich die 24 LEDs des Lichtrings " +
+                "(Projekt 1 beginnt oben), das Display zeigt beim Drehen den Namen. Mit der Glühbirne leuchtet " +
+                "der Abschnitt am Buzzer auf. Gelöschte Projekte bleiben im Verlauf erhalten.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -67,6 +75,9 @@ fun ProjekteSeite(einst: Einstellungen) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Projekt ${i + 1}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        if (seiten.size > Einstellungen.MIN_PROJEKTE) IconButton({ loeschen = i }) {
+                            Icon(Icons.Outlined.Delete, "Projekt löschen")
+                        }
                         IconButton({
                             scope.launch {
                                 Buzzer.befehl(Buzzer.CMD_SHOW_FACE, i)
@@ -118,6 +129,20 @@ fun ProjekteSeite(einst: Einstellungen) {
             }
         }
 
+        if (seiten.size < Einstellungen.MAX_PROJEKTE) OutlinedButton(
+            {
+                if (einst.projektHinzufuegen()) {
+                    seiten.add(einst.seiten().last())
+                    projekteSenden()
+                    Buzzer.namenSenden()
+                }
+            },
+            Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Outlined.Add, null)
+            Text("  Projekt hinzufügen (${seiten.size}/${Einstellungen.MAX_PROJEKTE})")
+        }
+
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text("Tagesziel: ${dauerText((ziel * 3600).toLong())}", style = MaterialTheme.typography.titleMedium)
@@ -131,5 +156,27 @@ fun ProjekteSeite(einst: Einstellungen) {
         }
 
         MailKarte(einst)
+    }
+
+    loeschen?.let { i ->
+        AlertDialog(
+            onDismissRequest = { loeschen = null },
+            title = { Text("„${seiten.getOrNull(i)?.name}“ löschen?") },
+            text = { Text("Das Projekt verschwindet vom Buzzer. Bereits erfasste Zeiten bleiben im Verlauf.") },
+            confirmButton = {
+                TextButton({
+                    if (einst.projektLoeschen(i)) {
+                        seiten.clear()
+                        seiten.addAll(einst.seiten())
+                        pause = einst.pauseSeite
+                        projekteSenden()
+                        Buzzer.namenSenden()
+                        Buzzer.aktuellSenden()
+                    }
+                    loeschen = null
+                }) { Text("Löschen") }
+            },
+            dismissButton = { TextButton({ loeschen = null }) { Text("Abbrechen") } },
+        )
     }
 }

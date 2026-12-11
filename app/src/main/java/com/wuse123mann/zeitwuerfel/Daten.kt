@@ -40,8 +40,13 @@ object Farben {
     ).map { it.toInt() }
 }
 
-/** Die 6 Projekte am Buzzer-Ring, plus Einstellungen. */
+/** Die Projekte am Buzzer-Ring (2–12), plus Einstellungen. */
 class Einstellungen(context: Context) {
+    companion object {
+        const val MIN_PROJEKTE = 2
+        const val MAX_PROJEKTE = 12
+    }
+
     private val p = context.getSharedPreferences("einstellungen", Context.MODE_PRIVATE)
 
     private val standard = listOf(
@@ -53,20 +58,63 @@ class Einstellungen(context: Context) {
         Seite("Pause", Farben.auswahl[11]),
     )
 
-    fun seiten(): List<Seite> = (0 until 6).map {
+    /** Anzahl der Projekte am Ring (2–12). */
+    var anzahl: Int
+        get() = p.getInt("anzahl", 6).coerceIn(MIN_PROJEKTE, MAX_PROJEKTE)
+        private set(v) = p.edit().putInt("anzahl", v).apply()
+
+    fun seiten(): List<Seite> = (0 until anzahl).map {
         Seite(
-            p.getString("name$it", null) ?: standard[it].name,
-            p.getInt("farbe$it", standard[it].farbe),
+            p.getString("name$it", null) ?: standard.getOrNull(it)?.name ?: "Projekt ${it + 1}",
+            p.getInt("farbe$it", standard.getOrNull(it)?.farbe ?: Farben.auswahl[it % Farben.auswahl.size]),
         )
     }
 
     fun speichereSeite(i: Int, s: Seite) =
         p.edit().putString("name$i", s.name).putInt("farbe$i", s.farbe).apply()
 
+    /** Neues Projekt hinten anhängen, in einer Farbe, die noch nicht vergeben ist. */
+    fun projektHinzufuegen(): Boolean {
+        val n = anzahl
+        if (n >= MAX_PROJEKTE) return false
+        val belegt = seiten().map { it.farbe }.toSet()
+        val farbe = Farben.auswahl.firstOrNull { it !in belegt } ?: Farben.auswahl[n % Farben.auswahl.size]
+        speichereSeite(n, Seite("Projekt ${n + 1}", farbe))
+        anzahl = n + 1
+        return true
+    }
+
+    /** Projekt [i] löschen; die dahinter rücken nach. Die bisherigen Zeiten bleiben erhalten. */
+    fun projektLoeschen(i: Int): Boolean {
+        val liste = seiten().toMutableList()
+        if (liste.size <= MIN_PROJEKTE || i !in liste.indices) return false
+        liste.removeAt(i)
+        liste.forEachIndexed { k, s -> speichereSeite(k, s) }
+        p.edit().remove("name${liste.size}").remove("farbe${liste.size}").apply()
+        anzahl = liste.size
+        val ps = pauseSeite
+        pauseSeite = when {
+            ps == i -> liste.size - 1
+            ps > i -> ps - 1
+            else -> ps
+        }
+        return true
+    }
+
     /** Das Projekt, das am Buzzer „Stopp“ bedeutet (zählt nicht). */
     var pauseSeite: Int
-        get() = p.getInt("pause", 5)
+        get() = p.getInt("pause", 5).coerceIn(0, anzahl - 1)
         set(v) = p.edit().putInt("pause", v).apply()
+
+    /** Effekte am Ring, solange gestoppt ist. */
+    var buzzerEffekte: Boolean
+        get() = p.getBoolean("effekte", true)
+        set(v) = p.edit().putBoolean("effekte", v).apply()
+
+    /** Nach so vielen Minuten Stopp gehen die Effekte aus (0 = immer an). */
+    var buzzerEffektMinuten: Int
+        get() = p.getInt("effektMin", 60)
+        set(v) = p.edit().putInt("effektMin", v).apply()
 
     var tagesziel: Float
         get() = p.getFloat("ziel", 7.7f)

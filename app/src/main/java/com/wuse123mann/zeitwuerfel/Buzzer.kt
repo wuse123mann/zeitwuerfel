@@ -27,6 +27,8 @@ object Buzzer : BleGeraet(
     const val CMD_NAME = 0x0E
     const val CMD_WLAN = 0x0F
     const val CMD_WLAN_WEG = 0x10
+    const val CMD_PROJEKTE = 0x11
+    const val CMD_EFFEKTE = 0x12
     const val MAX_WLANS = 5
     private val chWlans = UUID.fromString("7a3e1006-2f5d-4c1b-9b0e-5a7c3e9d0001")
     private const val MAX_NAME = 32
@@ -66,10 +68,10 @@ object Buzzer : BleGeraet(
                 when {
                     projekt == STOPP ->
                         db.einfuegen(zeit, p, "Pause", seiten[p].farbe, true)
-                    projekt in 0..5 && art == ART_KORREKTUR ->
+                    projekt in seiten.indices && art == ART_KORREKTUR ->
                         db.korrigieren(zeit, projekt, if (projekt == p) "Pause" else seiten[projekt].name,
                             seiten[projekt].farbe, projekt == p)
-                    projekt in 0..5 ->
+                    projekt in seiten.indices ->
                         db.einfuegen(zeit, projekt, if (projekt == p) "Pause" else seiten[projekt].name,
                             seiten[projekt].farbe, projekt == p)
                 }
@@ -78,7 +80,7 @@ object Buzzer : BleGeraet(
             }
             chZustand -> if (v.isNotEmpty()) {
                 val a = v[0].toInt() and 0xFF
-                var s = _status.value.copy(seite = if (a in 0..5) a else -1)
+                var s = _status.value.copy(seite = if (a < Einstellungen.MAX_PROJEKTE) a else -1)
                 if (v.size >= 8) {
                     val ip = (4..7).joinToString(".") { (v[it].toInt() and 0xFF).toString() }
                     s = s.copy(wlan = v[3].toInt() and 0xFF, ip = if (ip == "0.0.0.0") "" else ip)
@@ -99,14 +101,14 @@ object Buzzer : BleGeraet(
     /** Farben, Pause-Projekt, Helligkeit und Ausrichtung des Rings schicken. */
     fun einstellungenSenden() {
         if (!bereit || !verbunden) return
-        val farben = ByteArray(1 + 18)
-        farben[0] = CMD_COLORS.toByte()
-        einst.seiten().forEachIndexed { i, s ->
-            farben[1 + i * 3] = ((s.farbe shr 16) and 0xFF).toByte()
-            farben[2 + i * 3] = ((s.farbe shr 8) and 0xFF).toByte()
-            farben[3 + i * 3] = (s.farbe and 0xFF).toByte()
-        }
-        schreiben(farben)
+        val seiten = einst.seiten()
+        fun rgb(f: Int) = byteArrayOf(((f shr 16) and 0xFF).toByte(), ((f shr 8) and 0xFF).toByte(), (f and 0xFF).toByte())
+        // Firmware bis 1.3: genau 6 Farben; ab 1.4: Anzahl + Farben
+        val sechs = (0 until 6).map { seiten.getOrNull(it)?.farbe ?: 0x808080 }
+        schreiben(byteArrayOf(CMD_COLORS.toByte()) + sechs.fold(ByteArray(0)) { a, f -> a + rgb(f) })
+        schreiben(byteArrayOf(CMD_PROJEKTE.toByte(), seiten.size.toByte()) +
+            seiten.fold(ByteArray(0)) { a, s -> a + rgb(s.farbe) })
+        effekteSenden()
         befehl(CMD_PAUSE_FACE, einst.pauseSeite)
         befehl(CMD_LIGHT, einst.buzzerHelligkeit)
         namenSenden()
@@ -149,6 +151,13 @@ object Buzzer : BleGeraet(
     fun namenSpaeterSenden() {
         handler.removeCallbacks(namenSpaeter)
         handler.postDelayed(namenSpaeter, 1_000)
+    }
+
+    /** Effekte am Ring bei Stopp: an/aus und Minuten bis aus (0 = immer). */
+    fun effekteSenden() {
+        if (!bereit || !verbunden) return
+        val m = einst.buzzerEffektMinuten.coerceIn(0, 65535)
+        befehl(CMD_EFFEKTE, if (einst.buzzerEffekte) 1 else 0, m and 0xFF, m shr 8)
     }
 
     /** Startposition und Richtungen des Rings (zeigt am Buzzer kurz die Auswahl als Vorschau). */

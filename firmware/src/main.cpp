@@ -4,14 +4,15 @@
 // Vorne zeigt ein OLED (0,96", SSD1306) den Namen des laufenden Projekts.
 //
 // Bedienung:
-//  * Drehen öffnet die Auswahl: Der Ring zeigt die 6 Projekte als je 4 LEDs in ihren Farben,
-//    das gewählte leuchtet hell. Weiterdrehen wechselt die Auswahl.
+//  * Drehen öffnet die Auswahl: Der Ring zeigt die Projekte (2–12, aus der App) als Abschnitte in
+//    ihren Farben, das gewählte leuchtet hell, das Display zeigt den Namen.
 //  * Kurz drücken in der Auswahl startet das gewählte Projekt (die Pause-Farbe stoppt).
 //  * Kurz drücken ohne Auswahl: läuft etwas, wird gestoppt; sonst läuft das letzte Projekt weiter.
 //  * Lang drücken (1 s) in der Auswahl korrigiert: Die Zeit seit dem letzten Wechsel gehört
 //    dann zum gewählten Projekt, ohne neuen Startzeitpunkt.
 //  * Läuft ein Projekt, leuchtet der ganze Ring in seiner Farbe und das Display zeigt den Namen.
-//    Gestoppt ist der Ring aus, das Display zeigt kurz „Gestoppt“ und geht dann auch aus.
+//    Gestoppt laufen am Ring zufällig wechselnde Effekte (in der App abschaltbar, mit Zeitlimit),
+//    das Display zeigt kurz „Gestoppt“ und geht dann aus.
 //
 // Optional verbindet er sich mit einem WLAN (bis zu 5 gespeichert, z. B. Büro und Home-Office; er
 // nimmt das stärkste erreichbare): Dann holt er die Uhrzeit per NTP aus dem Internet, und
@@ -30,7 +31,7 @@
 #include <Update.h>
 #include <sys/time.h>
 
-#define FW_VERSION "1.3.0"
+#define FW_VERSION "1.4.0"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -41,8 +42,8 @@ static const int PIN_SDA      = 6;   // OLED
 static const int PIN_SCL      = 7;
 
 static const int NUM_LEDS  = 24;
-static const int NUM_PROJ  = 6;
-static const int LED_PRO_PROJ = NUM_LEDS / NUM_PROJ;
+static const int MAX_PROJ  = 12;
+static int numProj = 6;           // Anzahl der Projekte, kommt aus der App
 static const uint8_t KEINS = 0xFF;
 static const uint8_t STOPP = 0xFE;   // im Ereignis: Zeiterfassung angehalten
 
@@ -71,6 +72,8 @@ enum : uint8_t {
   CMD_NAME       = 0x0E,  // u8 Projekt, dann der Name als UTF-8 (max. 32 Byte)
   CMD_WLAN       = 0x0F,  // u8 Länge, SSID, u8 Länge, Passwort: hinzufügen/ändern (SSID leer = alle vergessen)
   CMD_WLAN_WEG   = 0x10,  // u8 Länge, SSID: dieses WLAN vergessen
+  CMD_PROJEKTE   = 0x11,  // u8 Anzahl (2–12), dann je Projekt r,g,b
+  CMD_EFFEKTE    = 0x12,  // u8 an/aus, u16 Minuten bis aus (0 = immer)
 };
 
 enum : uint8_t { WLAN_AUS = 0, WLAN_VERBINDE = 1, WLAN_VERBUNDEN = 2, WLAN_FEHLER = 3 };
@@ -90,8 +93,11 @@ static int eventCount = 0;
 static uint32_t nextSeq = 1;
 
 // ---------------------------------------------------------------- Einstellungen
-static uint8_t colors[NUM_PROJ][3] = {
-  {230, 70, 70}, {60, 200, 90}, {74, 124, 240}, {240, 200, 20}, {170, 50, 220}, {140, 140, 140}};
+static uint8_t colors[MAX_PROJ][3] = {
+  {230, 70, 70}, {60, 200, 90}, {74, 124, 240}, {240, 200, 20}, {170, 50, 220}, {140, 140, 140},
+  {240, 140, 40}, {40, 200, 180}, {50, 170, 240}, {120, 80, 230}, {230, 60, 160}, {140, 210, 60}};
+static bool effekteAn = true;
+static uint16_t effekteMinuten = 60;   // nach so vielen Minuten Stopp aus, 0 = immer
 static uint8_t brightness = 120;
 static uint8_t pauseProj = 5;
 static uint8_t ledStart = 0;      // LED, bei der Projekt 1 beginnt
@@ -101,7 +107,7 @@ static uint8_t aktuell = KEINS;   // laufendes Projekt
 static uint8_t letztes = KEINS;   // zuletzt gelaufenes Projekt (zum Weitermachen)
 
 static const int MAX_NAME = 32;
-static char namen[NUM_PROJ][MAX_NAME + 1];
+static char namen[MAX_PROJ][MAX_NAME + 1];
 
 Preferences prefs;
 Adafruit_NeoPixel ring(NUM_LEDS, PIN_LED_DATA, NEO_GRB + NEO_KHZ800);
@@ -274,9 +280,12 @@ static void loadAll() {
   wlanLaden();
   aktuell = prefs.getUChar("akt", KEINS);
   letztes = prefs.getUChar("let", KEINS);
-  if (aktuell >= NUM_PROJ) aktuell = KEINS;
-  if (letztes >= NUM_PROJ) letztes = KEINS;
-  for (int i = 0; i < NUM_PROJ; i++) {
+  numProj = constrain(prefs.getUChar("np", 6), 2, MAX_PROJ);
+  effekteAn = prefs.getBool("eff", true);
+  effekteMinuten = prefs.getUShort("effmin", 60);
+  if (aktuell >= numProj) aktuell = KEINS;
+  if (letztes >= numProj) letztes = KEINS;
+  for (int i = 0; i < MAX_PROJ; i++) {
     char key[4] = {'n', (char)('0' + i), 0};
     String n = prefs.getString(key, "");
     if (n.length() == 0) n = String("Projekt ") + (i + 1);
@@ -348,8 +357,13 @@ static void setzen(int pos, const uint8_t* c, int level) {  // level 0..255
   for (int k = 0; k < 3; k++) p[k] = c[k] * l / 255;
 }
 
+// Die 24 LEDs werden gleichmäßig auf die Projekte verteilt (bei 6: je 4, bei 12: je 2)
+static int projVonLed(int i) { return i * numProj / NUM_LEDS; }
+static int ersteLed(int proj) { return (proj * NUM_LEDS + numProj - 1) / numProj; }
+static int mitteLed(int proj) { return (proj * NUM_LEDS * 2 + NUM_LEDS) / (2 * numProj); }
+
 static void projektSetzen(int proj, int level) {
-  for (int j = 0; j < LED_PRO_PROJ; j++) setzen(proj * LED_PRO_PROJ + j, colors[proj], level);
+  for (int i = 0; i < NUM_LEDS; i++) if (projVonLed(i) == proj) setzen(i, colors[proj], level);
 }
 
 static void ringFuellen(const uint8_t* c, int level) {
@@ -390,7 +404,99 @@ static void effektStarten(Effekt e, int proj) {
   effekt = e;
   effektStart = millis();
   effektProj = proj;
-  if (proj >= 0 && proj < NUM_PROJ) memcpy(effektFarbe, colors[proj], 3);
+  if (proj >= 0 && proj < numProj) memcpy(effektFarbe, colors[proj], 3);
+}
+
+// ---------------------------------------------------------------- Effekte im Stopp
+// Solange nichts läuft, wechseln am Ring zufällig Effekte (alle 40 s ein anderer).
+static uint32_t gestopptMs = 0;      // seit wann gestoppt (0 = läuft)
+static int schonerNr = -1;
+static uint32_t schonerSeit = 0;
+static uint8_t glanz[NUM_LEDS];      // Funkeln/Feuer: Helligkeit je LED
+static uint8_t glanzFarbe[NUM_LEDS];
+static uint32_t schonerTakt = 0;
+static const int NUM_SCHONER = 7;
+
+static void hsv(uint16_t h, uint8_t* rgb) {
+  uint32_t c = Adafruit_NeoPixel::ColorHSV(h, 255, 255);
+  rgb[0] = c >> 16; rgb[1] = c >> 8; rgb[2] = c;
+}
+
+static bool schonerAktiv(uint32_t now) {
+  if (!effekteAn || aktuell != KEINS || modus != ANZEIGE || zeigeProj >= 0) return false;
+  if (gestopptMs == 0) gestopptMs = now;
+  uint32_t seit = now - gestopptMs;
+  if (seit < 3000) return false;                                     // erst nach dem Ausblenden
+  if (effekteMinuten > 0 && seit > (uint32_t)effekteMinuten * 60000UL) return false;
+  return true;
+}
+
+static void schonerZeichnen(uint32_t now) {
+  if (schonerNr < 0 || now - schonerSeit > 40000) {
+    int neu;
+    do { neu = esp_random() % NUM_SCHONER; } while (neu == schonerNr);
+    schonerNr = neu;
+    schonerSeit = now;
+    memset(glanz, 0, sizeof(glanz));
+  }
+  uint32_t t = now - schonerSeit;
+  int lvl = 150 * min((uint32_t)1000, t) / 1000;   // 1 s einblenden, gedämpft
+  uint8_t c[3];
+  switch (schonerNr) {
+    case 0:  // Regenbogen, der sich dreht
+      for (int i = 0; i < NUM_LEDS; i++) { hsv(i * 65536 / NUM_LEDS + t * 12, c); setzen(i, c, lvl); }
+      break;
+    case 1: {  // Komet mit Schweif, jede Runde in der nächsten Projektfarbe
+      int kopf = (t / 55) % NUM_LEDS;
+      const uint8_t* f = colors[(t / (55 * NUM_LEDS)) % numProj];
+      for (int k = 0; k < 9; k++) setzen(kopf - k, f, lvl * (9 - k) * (9 - k) / 81);
+      break;
+    }
+    case 2: {  // Atmen, jeder Atemzug in einer anderen Projektfarbe
+      uint32_t periode = 4000;
+      float x = (float)(t % periode) / periode;
+      float a = 0.5f - 0.5f * cosf(x * 6.2832f);
+      ringFuellen(colors[(t / periode) % numProj], (int)(lvl * a * a));
+      break;
+    }
+    case 3:    // Funkeln in den Projektfarben
+    case 4: {  // Feuer
+      bool feuer = schonerNr == 4;
+      if (now - schonerTakt >= 40) {
+        schonerTakt = now;
+        for (int i = 0; i < NUM_LEDS; i++) glanz[i] = glanz[i] > 14 ? glanz[i] - 14 : 0;
+        if (feuer) {
+          for (int i = 0; i < NUM_LEDS; i++) {
+            glanz[i] = max((int)glanz[i], 120 + (int)(esp_random() % 136));
+            glanzFarbe[i] = 20 + esp_random() % 60;   // Grünanteil: rot bis orange
+          }
+        } else if (esp_random() % 3 == 0) {
+          int i = esp_random() % NUM_LEDS;
+          glanz[i] = 255;
+          glanzFarbe[i] = esp_random() % numProj;
+        }
+      }
+      for (int i = 0; i < NUM_LEDS; i++) {
+        if (feuer) { uint8_t f[3] = {255, glanzFarbe[i], 0}; setzen(i, f, lvl * glanz[i] / 255); }
+        else setzen(i, colors[glanzFarbe[i] % numProj], lvl * glanz[i] / 255);
+      }
+      break;
+    }
+    case 5: {  // Scanner: zwei Punkte laufen gegeneinander
+      int p = (t / 70) % (2 * NUM_LEDS - 2);
+      int pos = p < NUM_LEDS ? p : 2 * NUM_LEDS - 2 - p;
+      for (int k = 0; k < 4; k++) {
+        setzen(pos - k, colors[0], lvl * (4 - k) / 4);
+        setzen(NUM_LEDS - 1 - pos + k, colors[numProj > 1 ? 1 : 0], lvl * (4 - k) / 4);
+      }
+      break;
+    }
+    default: {  // Farbrad: alle Projektfarben drehen sich langsam
+      int verschub = t / 150;
+      for (int i = 0; i < NUM_LEDS; i++) setzen(i, colors[projVonLed((i + verschub) % NUM_LEDS)], lvl);
+      break;
+    }
+  }
 }
 
 static void zeichnen() {
@@ -403,11 +509,11 @@ static void zeichnen() {
   }
 
   if (modus == AUSWAHL) {
-    for (int p = 0; p < NUM_PROJ; p++) projektSetzen(p, p == auswahl ? 255 : 28);
+    for (int p = 0; p < numProj; p++) projektSetzen(p, p == auswahl ? 255 : 28);
     // laufendes Projekt mit einem hellen Punkt in der Mitte seines Abschnitts markieren
     if (aktuell != KEINS && aktuell != auswahl) {
       static const uint8_t weiss[3] = {255, 255, 255};
-      setzen(aktuell * LED_PRO_PROJ + LED_PRO_PROJ / 2, weiss, 70);
+      setzen(mitteLed(aktuell), weiss, 70);
     }
     ausgeben();
     return;
@@ -418,7 +524,7 @@ static void zeichnen() {
     case E_HALLO: {  // nach dem Einschalten einmal reihum alle Projektfarben
       if (t < 900) {
         int bis = t * NUM_LEDS / 900;
-        for (int i = 0; i <= bis && i < NUM_LEDS; i++) setzen(i, colors[i / LED_PRO_PROJ], 200);
+        for (int i = 0; i <= bis && i < NUM_LEDS; i++) setzen(i, colors[projVonLed(i)], 200);
         ausgeben();
         return;
       }
@@ -427,7 +533,7 @@ static void zeichnen() {
     case E_START: {  // im Uhrzeigersinn auffüllen
       if (t < 450) {
         int bis = t * NUM_LEDS / 450;
-        int ab = effektProj * LED_PRO_PROJ;
+        int ab = ersteLed(effektProj);
         for (int i = 0; i <= bis && i < NUM_LEDS; i++) setzen(ab + i, effektFarbe, 255);
         ausgeben();
         return;
@@ -450,7 +556,14 @@ static void zeichnen() {
   }
   effekt = E_KEINER;
 
-  if (aktuell != KEINS) ringFuellen(colors[aktuell], 255);
+  if (aktuell != KEINS) {
+    ringFuellen(colors[aktuell], 255);
+    gestopptMs = 0;
+  } else if (schonerAktiv(now)) {
+    schonerZeichnen(now);
+  } else {
+    schonerNr = -1;
+  }
   ausgeben();
 }
 
@@ -788,16 +901,40 @@ static void handleCmd(const Cmd& c) {
       if (dumpIndex > eventCount) dumpIndex = eventCount;
       break;
     }
-    case CMD_COLORS:
-      if (c.len < 1 + NUM_PROJ * 3) break;
-      if (memcmp(colors, d, sizeof(colors)) != 0) {
-        memcpy(colors, d, sizeof(colors));
+    case CMD_COLORS:  // ältere Apps: genau 6 Farben
+      if (c.len < 1 + 6 * 3) break;
+      if (memcmp(colors, d, 18) != 0) {
+        memcpy(colors, d, 18);
         prefs.putBytes("col", colors, sizeof(colors));
       }
       break;
+    case CMD_PROJEKTE: {
+      if (c.len < 2) break;
+      int n = constrain((int)d[0], 2, MAX_PROJ);
+      if (c.len < 2 + 3 * n) break;
+      bool anders = n != numProj || memcmp(colors, d + 1, 3 * n) != 0;
+      if (!anders) break;
+      memcpy(colors, d + 1, 3 * n);
+      numProj = n;
+      prefs.putBytes("col", colors, sizeof(colors));
+      prefs.putUChar("np", numProj);
+      if (aktuell != KEINS && aktuell >= numProj) aktuell = KEINS;
+      if (letztes != KEINS && letztes >= numProj) letztes = KEINS;
+      if (auswahl >= numProj) auswahl = 0;
+      updateStateChar(true);
+      break;
+    }
+    case CMD_EFFEKTE:
+      if (c.len < 4) break;
+      effekteAn = d[0] != 0;
+      effekteMinuten = d[1] | (d[2] << 8);
+      prefs.putBool("eff", effekteAn);
+      prefs.putUShort("effmin", effekteMinuten);
+      gestopptMs = 0;   // Zeitlimit neu starten, damit man die Änderung sieht
+      break;
     case CMD_SHOW_FACE:
       if (c.len < 2) break;
-      if (d[0] >= NUM_PROJ) { zeigeProj = -1; break; }
+      if (d[0] >= numProj) { zeigeProj = -1; break; }
       zeigeProj = d[0];
       zeigeBis = millis() + 60000;
       break;
@@ -822,8 +959,8 @@ static void handleCmd(const Cmd& c) {
       if (c.len < 3) break;
       // Kurz nach einer Eingabe am Buzzer gilt der eigene Stand, die App holt gleich auf
       if (millis() - letzteLokaleAktion < 1500) break;
-      uint8_t a = d[0] < NUM_PROJ && d[0] != pauseProj ? d[0] : KEINS;
-      uint8_t l = d[1] < NUM_PROJ ? d[1] : letztes;
+      uint8_t a = d[0] < numProj && d[0] != pauseProj ? d[0] : KEINS;
+      uint8_t l = d[1] < numProj ? d[1] : letztes;
       if (a != aktuell || l != letztes) {
         aktuell = a;
         letztes = l;
@@ -833,7 +970,7 @@ static void handleCmd(const Cmd& c) {
       break;
     }
     case CMD_NAME: {
-      if (c.len < 2 || d[0] >= NUM_PROJ) break;
+      if (c.len < 2 || d[0] >= MAX_PROJ) break;
       char n[MAX_NAME + 1];
       int l = min((int)c.len - 2, MAX_NAME);
       memcpy(n, d + 1, l);
@@ -942,7 +1079,8 @@ static void eingaben() {
       auswahl = aktuell != KEINS ? aktuell : (letztes != KEINS ? letztes : 0);
       if (r > 0) r--; else r++;
     }
-    auswahl = ((auswahl + r) % NUM_PROJ + NUM_PROJ) % NUM_PROJ;
+    auswahl = ((auswahl + r) % numProj + numProj) % numProj;
+    gestopptMs = 0;
     auswahlBis = now + AUSWAHL_MS;
     effekt = E_KEINER;
     zeigeProj = -1;
