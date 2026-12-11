@@ -230,6 +230,32 @@ fun dauerText(sekunden: Long): String {
     return "%d:%02d h".format(m / 60, m % 60)
 }
 
+/** Eine Zeile im Wochenbericht: ein Projekt mit Sekunden je Wochentag (Mo = 0) und der Summe. */
+class Wochenzeile(val name: String, val farbe: Int, val proTag: LongArray) {
+    val summe get() = proTag.sum()
+}
+
+/**
+ * Wochenbericht: alle Abschnitte der Woche je Projekt zusammengefasst, aufgeteilt auf die Tage
+ * (Abschnitte über Mitternacht werden geteilt). Größtes Projekt zuerst.
+ */
+fun wochenbericht(abschnitte: List<Abschnitt>, montag: LocalDate): List<Wochenzeile> {
+    val grenzen = (0..6).map { tagesgrenzen(montag.plusDays(it.toLong())) }
+    return abschnitte.groupBy { it.ereignis.projekt }.map { (name, liste) ->
+        val proTag = LongArray(7)
+        for (a in liste) for ((d, g) in grenzen.withIndex()) {
+            proTag[d] += (minOf(a.ende, g.second) - maxOf(a.start, g.first)).coerceAtLeast(0)
+        }
+        Wochenzeile(name, liste.last().ereignis.farbe, proTag)
+    }.sortedByDescending { it.summe }
+}
+
+/** Dauer ohne „h“, für Tabellen: 1:05 */
+fun kurzDauer(sekunden: Long): String {
+    val m = sekunden / 60
+    return "%d:%02d".format(m / 60, m % 60)
+}
+
 /** Summen je Projekt, größtes zuerst. */
 fun summen(abschnitte: List<Abschnitt>): List<Triple<String, Int, Long>> =
     abschnitte.groupBy { it.ereignis.projekt }

@@ -36,7 +36,10 @@ wenn ein WLAN eingerichtet ist, zusätzlich per NTP aus dem Internet.
 ## Die App
 
 * **Heute**: laufendes Projekt mit Stoppuhr, Tagessumme mit Tagesziel, Zeitleiste und Summe je Projekt
-* **Verlauf**: Wochenübersicht, einzelne Einträge korrigieren, CSV-Export (Excel, mit Dezimalkomma)
+* **Verlauf**: Tag oder Woche, einzelne Einträge korrigieren. Die Woche hat einen **Wochenbericht**:
+  jedes Projekt mit seiner Summe über alle Tage und darunter, an welchen Tagen wie viel
+  (z. B. „Projekt A 2:00 h – Mo 1:00 · Mi 1:00“). *Bericht teilen* schickt ihn als Text (Mail, Teams …),
+  *CSV teilen* als Tabelle für Excel mit allen Einträgen und Projekt × Wochentag (Dezimalkomma)
 * **Projekte**: Namen und Farben der sechs Projekte, Stopp-Feld, Tagesziel
 * **Buzzer**: Verbindung, Helligkeit, Ring ausrichten, WLAN einrichten, Firmware-Update per WLAN
 

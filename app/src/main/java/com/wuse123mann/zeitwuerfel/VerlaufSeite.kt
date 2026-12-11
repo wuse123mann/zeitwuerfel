@@ -136,15 +136,34 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
                         }
                     }
                 }
-                val liste = summen(abschnitte)
-                if (liste.isNotEmpty()) Card(Modifier.fillMaxWidth()) {
+                val bericht = remember(abschnitte, montag) { wochenbericht(abschnitte, montag) }
+                if (bericht.isNotEmpty()) Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Nach Projekt", style = MaterialTheme.typography.titleMedium)
-                        liste.forEach { (n, f, s) -> SummenZeile(n, f, s, liste.first().third) }
+                        Text("Wochenbericht nach Projekt", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Alle Zeiten der Woche je Projekt zusammengezählt, darunter die Tage.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        bericht.forEach { z ->
+                            SummenZeile(z.name, z.farbe, z.summe, bericht.first().summe)
+                            Text(
+                                tageText(z, montag),
+                                Modifier.padding(start = 22.dp, bottom = 6.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-                TextButton({ exportieren(ctx, db, montag) }) {
-                    Icon(Icons.Filled.Share, null); Spacer(Modifier.width(8.dp)); Text("Woche als CSV teilen")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton({ berichtTeilen(ctx, bericht, montag, gesamt) }) {
+                        Icon(Icons.Filled.Share, null); Spacer(Modifier.width(8.dp)); Text("Bericht teilen")
+                    }
+                    TextButton({ exportieren(ctx, db, montag) }) {
+                        Icon(Icons.Filled.Share, null); Spacer(Modifier.width(8.dp)); Text("CSV teilen")
+                    }
                 }
             } else {
                 val (von, bis) = tagesgrenzen(tag)
@@ -282,7 +301,34 @@ private fun EintragDialog(
     )
 }
 
-/** CSV mit allen Abschnitten der Woche und Summen je Projekt, über das Teilen-Menü. */
+private val wochentage = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+
+/** „Mo 1:00 · Mi 1:00“ – nur Tage mit Zeit. */
+private fun tageText(z: Wochenzeile, montag: LocalDate): String =
+    z.proTag.withIndex().filter { it.value >= 60 }
+        .joinToString(" · ") { (d, s) -> "${wochentage[d]} ${kurzDauer(s)}" }
+
+/** Wochenbericht als Text (für Mail, Teams, WhatsApp …). */
+private fun berichtTeilen(ctx: Context, bericht: List<Wochenzeile>, montag: LocalDate, gesamt: Long) {
+    val kw = montag.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+    val datum = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+    val sb = StringBuilder("Zeiten KW $kw (${montag.format(datum)} – ${montag.plusDays(6).format(datum)})\n\n")
+    for (z in bericht) {
+        sb.append("${z.name}: ${dauerText(z.summe)}")
+        val tage = tageText(z, montag)
+        if (tage.isNotEmpty()) sb.append(" ($tage)")
+        sb.append("\n")
+    }
+    sb.append("\nGesamt: ${dauerText(gesamt)}\n")
+    val senden = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "Zeiten KW $kw")
+        putExtra(Intent.EXTRA_TEXT, sb.toString())
+    }
+    ctx.startActivity(Intent.createChooser(senden, "Bericht teilen"))
+}
+
+/** CSV mit allen Abschnitten der Woche, Summen je Projekt und Tabelle Projekt × Tag. */
 private fun exportieren(ctx: Context, db: Datenbank, montag: LocalDate) {
     val (von, _) = tagesgrenzen(montag)
     val (_, bis) = tagesgrenzen(montag.plusDays(6))
@@ -295,9 +341,15 @@ private fun exportieren(ctx: Context, db: Datenbank, montag: LocalDate) {
         val d = LocalDateTime.ofInstant(Instant.ofEpochSecond(a.start), zone).toLocalDate()
         sb.append("${d.format(datum)};${a.ereignis.projekt};${uhrzeit(a.start)};${uhrzeit(a.ende)};${stunden(a.dauer)}\n")
     }
-    sb.append("\nProjekt;Summe (h)\n")
-    summen(abschnitte).forEach { (n, _, s) -> sb.append("$n;${stunden(s)}\n") }
-    sb.append("Gesamt;${stunden(abschnitte.sumOf { it.dauer })}\n")
+    val bericht = wochenbericht(abschnitte, montag)
+    sb.append("\nWochenbericht (h)\n")
+    sb.append("Projekt;" + (0..6).joinToString(";") { "${wochentage[it]} ${montag.plusDays(it.toLong()).format(DateTimeFormatter.ofPattern("dd.MM."))}" } + ";Summe\n")
+    for (z in bericht) {
+        sb.append(z.name + ";" + z.proTag.joinToString(";") { if (it > 0) stunden(it) else "" } + ";" + stunden(z.summe) + "\n")
+    }
+    val tagesSummen = LongArray(7) { d -> bericht.sumOf { it.proTag[d] } }
+    sb.append("Gesamt;" + tagesSummen.joinToString(";") { if (it > 0) stunden(it) else "" } + ";" +
+        stunden(abschnitte.sumOf { it.dauer }) + "\n")
 
     val kw = montag.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
     val ordner = File(ctx.cacheDir, "export").apply { mkdirs() }
