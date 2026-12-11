@@ -98,6 +98,13 @@ Aus dem Release `zeitbuzzer-gehaeuse-stl.zip` laden (oder `gehaeuse/zeitbuzzer.s
 * **knopf.stl** in Schwarz oder einer Farbe nach Wahl. Die D-Bohrung soll stramm sitzen. Ist sie zu
   locker, einen Streifen Klebeband um die Achse legen.
 
+**Mit ASA oder ABS** (schrumpft beim Abkühlen, große flache Teile biegen sich gern hoch):
+
+* Filamentprofil passend wählen (z. B. „Bambu ASA“), bei Glasfaser-Filament (GF/CF) nur mit gehärteter Düse
+* dünn Bambu Liquid Glue oder Klebestift auf die Platte
+* Druckraum vorheizen: Tür und Deckel zu, Bett auf 100 °C, 10–15 Minuten warten; während des Drucks nicht öffnen
+* Brim „Nur außen“ 8 mm, Füllung 15 %, jedes Teil einzeln drucken
+
 Fertig: Ø 82 mm, 50 mm hoch, Knopf Ø 50 mm. Vorne ist das Gehäuse abgeflacht, dort sitzt das Display.
 Liegt die Anzeige nicht mittig im Fenster, `fenster_versatz` im SCAD anpassen.
 

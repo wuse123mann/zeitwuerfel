@@ -12,7 +12,8 @@
 //   teil = "knopf"      – Drehknopf (Schwarz oder Farbe nach Wahl, liegt schon richtig herum)
 //   teil = "alles"      – Vorschau zusammengebaut, teil = "schnitt" – halbiert
 //
-// Druck: 0,2 mm Schicht, 3 Wände, ohne Stützen. Gehäuse und Boden müssen lichtdicht sein.
+// Druck: 0,2 mm Schicht, 3–4 Wände, ohne Stützen. Gehäuse und Boden müssen lichtdicht sein.
+// Alle Teile liegen mit einer großen, flachen Fläche auf der Platte (Kanten mit 45°-Fase).
 
 teil = "alles";
 
@@ -131,24 +132,14 @@ module boden() {
 
 // ---------------------------------------------------------------- Gehäuse
 // Im Ursprung: Unterkante auf dem Boden (z = bd). Profil mit abgerundeter Oberkante.
+// Oberkante außen mit 45°-Fase statt Rundung: Das Gehäuse liegt beim Druck kopfüber, so liegt
+// die erste Schicht voll auf und nichts hängt am Rand in der Luft (wichtig bei ASA/ABS).
+fase = 1.5;
+
 module gehaeuse_profil() {
-  // Wand (innen senkrecht)
-  intersection() {
-    hull() {
-      translate([R - w, 0]) square([w, 0.01]);
-      translate([R - 2, H - 2]) circle(r = 2, $fn = 32);
-      translate([R - w, H - t]) square([0.01, t]);
-    }
-    translate([R - w, 0]) square([w, H]);
-  }
-  // oberer Rand bis zum Lichtring (unten flach)
-  intersection() {
-    hull() {
-      translate([licht_a, H - t]) square([R - 2 - licht_a, t]);
-      translate([R - 2, H - 2]) circle(r = 2, $fn = 32);
-    }
-    translate([licht_a, H - t]) square([R, t]);
-  }
+  polygon([
+    [R - w, 0], [R, 0], [R, H - fase], [R - fase, H],
+    [licht_a, H], [licht_a, H - t], [R - w, H - t]]);
 }
 
 module gehaeuse() {
@@ -207,11 +198,9 @@ module knopf() {
   difference() {
     union() {
       difference() {
-        rotate_extrude($fn = 128) hull() {
-          square([knopf_r, 0.01]);
-          translate([knopf_r - 3, hk - 3]) circle(r = 3, $fn = 32);
-          square([0.01, hk]);
-        }
+        // Oberseite flach mit 45°-Fase (liegt beim Druck auf der Platte)
+        rotate_extrude($fn = 128) polygon([
+          [0, 0], [knopf_r, 0], [knopf_r, hk - fase], [knopf_r - fase, hk], [0, hk]]);
         translate([0, 0, -1]) cylinder(r = knopf_r - 2, h = hk - knopf_decke + 1);
       }
       // Nabe
@@ -221,8 +210,6 @@ module knopf() {
     translate([0, 0, z_nabe - z_schuerze - 1]) linear_extrude(bohr_tiefe + 1) d_bohrung();
     // Griffrillen
     for (i = [0 : 35]) rotate(i * 10) translate([knopf_r + 0.35, 0, -1]) cylinder(r = 0.9, h = hk - 3, $fn = 12);
-    // leichte Mulde oben
-    translate([0, 0, hk + 120 - 0.8]) sphere(r = 120, $fn = 192);
   }
 }
 
