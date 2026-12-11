@@ -106,6 +106,16 @@ class Einstellungen(context: Context) {
         get() = p.getInt("pause", 5).coerceIn(0, anzahl - 1)
         set(v) = p.edit().putInt("pause", v).apply()
 
+    /** Laufendes Projekt: ganzer Ring (true) oder nur sein Abschnitt. */
+    var buzzerLaufendGanz: Boolean
+        get() = p.getBoolean("laufendGanz", true)
+        set(v) = p.edit().putBoolean("laufendGanz", v).apply()
+
+    /** Beim Drehen: ganzer Ring in der Farbe des gewählten Projekts (true) oder alle Abschnitte. */
+    var buzzerAuswahlGanz: Boolean
+        get() = p.getBoolean("auswahlGanz", false)
+        set(v) = p.edit().putBoolean("auswahlGanz", v).apply()
+
     /** Ring bei Stopp: 0 = aus, 1 = eigene Farbe, 2 = zufällige Effekte. */
     var buzzerPausenModus: Int
         get() = p.getInt("pausenModus", if (p.getBoolean("effekte", true)) 2 else 0)

@@ -74,6 +74,7 @@ enum : uint8_t {
   CMD_WLAN       = 0x0F,  // u8 Länge, SSID, u8 Länge, Passwort: hinzufügen/ändern (SSID leer = alle vergessen)
   CMD_WLAN_WEG   = 0x10,  // u8 Länge, SSID: dieses WLAN vergessen
   CMD_PROJEKTE   = 0x11,  // u8 Anzahl (2–12), dann je Projekt r,g,b
+  CMD_RINGMODUS  = 0x13,  // u8 laufendes Projekt ganzer Ring (1) / nur Abschnitt (0), u8 Auswahl ganzer Ring (1) / alle Abschnitte (0)
   CMD_EFFEKTE    = 0x12,  // u8 Modus (0 aus, 1 Farbe, 2 Effekte), u16 Minuten bis aus (0 = immer), r, g, b
 };
 
@@ -101,6 +102,8 @@ enum : uint8_t { PAUSE_AUS = 0, PAUSE_FARBE = 1, PAUSE_EFFEKTE = 2 };
 static uint8_t pausenModus = PAUSE_EFFEKTE;
 static uint8_t pausenFarbe[3] = {74, 124, 240};
 static uint16_t effekteMinuten = 60;   // nach so vielen Minuten Stopp aus, 0 = immer
+static bool laufendGanz = true;        // laufendes Projekt: ganzer Ring statt nur seines Abschnitts
+static bool auswahlGanz = false;       // beim Drehen: ganzer Ring in der Farbe des gewählten Projekts
 static uint8_t brightness = 120;
 static uint8_t pauseProj = 5;
 static uint8_t ledStart = 0;      // LED, bei der Projekt 1 beginnt
@@ -287,6 +290,8 @@ static void loadAll() {
   pausenModus = prefs.getUChar("pmod", prefs.getBool("eff", true) ? PAUSE_EFFEKTE : PAUSE_AUS);
   if (prefs.isKey("pfar")) prefs.getBytes("pfar", pausenFarbe, 3);
   effekteMinuten = prefs.getUShort("effmin", 60);
+  laufendGanz = prefs.getBool("lganz", true);
+  auswahlGanz = prefs.getBool("aganz", false);
   if (aktuell >= numProj) aktuell = KEINS;
   if (letztes >= numProj) letztes = KEINS;
   for (int i = 0; i < MAX_PROJ; i++) {
@@ -372,6 +377,12 @@ static void projektSetzen(int proj, int level) {
 
 static void ringFuellen(const uint8_t* c, int level) {
   for (int i = 0; i < NUM_LEDS; i++) setzen(i, c, level);
+}
+
+// Laufendes Projekt: ganzer Ring oder nur sein Abschnitt (Einstellung in der App)
+static void laufendSetzen(int proj, const uint8_t* c, int level) {
+  if (laufendGanz || proj < 0 || proj >= numProj) ringFuellen(c, level);
+  else for (int i = 0; i < NUM_LEDS; i++) if (projVonLed(i) == proj) setzen(i, c, level);
 }
 
 static void ausgeben() {
@@ -512,6 +523,11 @@ static void zeichnen() {
     zeigeProj = -1;
   }
 
+  if (modus == AUSWAHL && auswahlGanz) {
+    ringFuellen(colors[auswahl], 255);
+    ausgeben();
+    return;
+  }
   if (modus == AUSWAHL) {
     for (int p = 0; p < numProj; p++) projektSetzen(p, p == auswahl ? 255 : 28);
     // laufendes Projekt mit einem hellen Punkt in der Mitte seines Abschnitts markieren
@@ -534,23 +550,24 @@ static void zeichnen() {
       }
       break;
     }
-    case E_START: {  // im Uhrzeigersinn auffüllen
+    case E_START: {  // im Uhrzeigersinn auffüllen (ganzer Ring oder nur der Abschnitt)
       if (t < 450) {
-        int bis = t * NUM_LEDS / 450;
         int ab = ersteLed(effektProj);
-        for (int i = 0; i <= bis && i < NUM_LEDS; i++) setzen(ab + i, effektFarbe, 255);
+        int laenge = laufendGanz ? NUM_LEDS : ersteLed(effektProj + 1) - ab;
+        int bis = t * laenge / 450;
+        for (int i = 0; i <= bis && i < laenge; i++) setzen(ab + i, effektFarbe, 255);
         ausgeben();
         return;
       }
       break;
     }
     case E_STOPP: {  // ausblenden
-      if (t < 700) { ringFuellen(effektFarbe, 255 - t * 255 / 700); ausgeben(); return; }
+      if (t < 700) { laufendSetzen(effektProj, effektFarbe, 255 - t * 255 / 700); ausgeben(); return; }
       break;
     }
     case E_KORREKTUR: {  // dreimal blinken
       if (t < 900) {
-        if ((t / 150) % 2 == 0) ringFuellen(effektFarbe, 255);
+        if ((t / 150) % 2 == 0) laufendSetzen(effektProj, effektFarbe, 255);
         ausgeben();
         return;
       }
@@ -561,7 +578,7 @@ static void zeichnen() {
   effekt = E_KEINER;
 
   if (aktuell != KEINS) {
-    ringFuellen(colors[aktuell], 255);
+    laufendSetzen(aktuell, colors[aktuell], 255);
     gestopptMs = 0;
   } else if (schonerAktiv(now)) {
     if (pausenModus == PAUSE_FARBE) {
@@ -933,6 +950,13 @@ static void handleCmd(const Cmd& c) {
       updateStateChar(true);
       break;
     }
+    case CMD_RINGMODUS:
+      if (c.len < 3) break;
+      laufendGanz = d[0] != 0;
+      auswahlGanz = d[1] != 0;
+      prefs.putBool("lganz", laufendGanz);
+      prefs.putBool("aganz", auswahlGanz);
+      break;
     case CMD_EFFEKTE:
       if (c.len < 4) break;
       pausenModus = min((int)d[0], (int)PAUSE_EFFEKTE);

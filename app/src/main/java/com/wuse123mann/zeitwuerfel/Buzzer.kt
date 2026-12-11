@@ -29,6 +29,7 @@ object Buzzer : BleGeraet(
     const val CMD_WLAN_WEG = 0x10
     const val CMD_PROJEKTE = 0x11
     const val CMD_EFFEKTE = 0x12
+    const val CMD_RINGMODUS = 0x13
     const val MAX_WLANS = 5
     private val chWlans = UUID.fromString("7a3e1006-2f5d-4c1b-9b0e-5a7c3e9d0001")
     private const val MAX_NAME = 32
@@ -109,6 +110,7 @@ object Buzzer : BleGeraet(
         schreiben(byteArrayOf(CMD_PROJEKTE.toByte(), seiten.size.toByte()) +
             seiten.fold(ByteArray(0)) { a, s -> a + rgb(s.farbe) })
         effekteSenden()
+        ringModusSenden()
         befehl(CMD_PAUSE_FACE, einst.pauseSeite)
         befehl(CMD_LIGHT, einst.buzzerHelligkeit)
         namenSenden()
@@ -151,6 +153,12 @@ object Buzzer : BleGeraet(
     fun namenSpaeterSenden() {
         handler.removeCallbacks(namenSpaeter)
         handler.postDelayed(namenSpaeter, 1_000)
+    }
+
+    /** Ganzer Ring oder Abschnitt – für das laufende Projekt und beim Drehen. */
+    fun ringModusSenden() {
+        if (!bereit || !verbunden) return
+        befehl(CMD_RINGMODUS, if (einst.buzzerLaufendGanz) 1 else 0, if (einst.buzzerAuswahlGanz) 1 else 0)
     }
 
     /** Ring bei Stopp: Modus (aus/Farbe/Effekte), Minuten bis aus (0 = immer), Farbe. */

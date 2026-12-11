@@ -63,6 +63,8 @@ fun BuzzerKarte(einst: Einstellungen) {
     var drehUm by remember { mutableStateOf(einst.buzzerDrehUmgekehrt) }
     var halb by remember { mutableStateOf(einst.buzzerHalbeRasten) }
     var update by remember { mutableStateOf(false) }
+    var laufendGanz by remember { mutableStateOf(einst.buzzerLaufendGanz) }
+    var auswahlGanz by remember { mutableStateOf(einst.buzzerAuswahlGanz) }
     var pausenModus by remember { mutableIntStateOf(einst.buzzerPausenModus) }
     var pausenFarbe by remember { mutableIntStateOf(einst.buzzerPausenFarbe) }
     var effektMin by remember { mutableIntStateOf(einst.buzzerEffektMinuten) }
@@ -93,6 +95,35 @@ fun BuzzerKarte(einst: Einstellungen) {
             Slider(
                 value = hell, onValueChange = { hell = it }, valueRange = 10f..255f,
                 onValueChangeFinished = { einst.buzzerHelligkeit = hell.toInt(); Buzzer.einstellungenSenden() },
+            )
+
+            HorizontalDivider()
+            Text("Ring-Anzeige", style = MaterialTheme.typography.titleMedium)
+            Text("Laufendes Projekt", style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(true to "Ganzer Ring", false to "Nur sein Abschnitt").forEach { (ganz, text) ->
+                    FilterChip(
+                        selected = laufendGanz == ganz,
+                        onClick = { laufendGanz = ganz; einst.buzzerLaufendGanz = ganz; Buzzer.ringModusSenden() },
+                        label = { Text(text) },
+                    )
+                }
+            }
+            Text("Beim Drehen (Projekt wählen)", style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(true to "Ganzer Ring", false to "Alle Projekte als Abschnitte").forEach { (ganz, text) ->
+                    FilterChip(
+                        selected = auswahlGanz == ganz,
+                        onClick = { auswahlGanz = ganz; einst.buzzerAuswahlGanz = ganz; Buzzer.ringModusSenden() },
+                        label = { Text(text) },
+                    )
+                }
+            }
+            Text(
+                if (auswahlGanz) "Der Ring leuchtet in der Farbe des gewählten Projekts, den Namen zeigt das Display."
+                else "Alle Projekte teilen sich die 24 LEDs, das gewählte leuchtet hell, das laufende hat einen weißen Punkt.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             HorizontalDivider()
