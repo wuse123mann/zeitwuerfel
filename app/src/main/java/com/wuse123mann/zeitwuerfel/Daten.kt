@@ -72,6 +72,11 @@ class Einstellungen(context: Context) {
         get() = p.getFloat("ziel", 7.7f)
         set(v) = p.edit().putFloat("ziel", v).apply()
 
+    /** Empfänger für „Per Mail an …“ im Wochenbericht. */
+    var berichtMail: String?
+        get() = p.getString("berichtMail", null)
+        set(v) = p.edit().putString("berichtMail", v).apply()
+
     // ---------------------------------------------------------------- Zeitbuzzer
     var buzzerAdresse: String?
         get() = p.getString("buzzerAdresse", null)

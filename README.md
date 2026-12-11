@@ -39,7 +39,9 @@ wenn ein WLAN eingerichtet ist, zusätzlich per NTP aus dem Internet.
 * **Verlauf**: Tag oder Woche, einzelne Einträge korrigieren. Die Woche hat einen **Wochenbericht**:
   jedes Projekt mit seiner Summe über alle Tage und darunter, an welchen Tagen wie viel
   (z. B. „Projekt A 2:00 h – Mo 1:00 · Mi 1:00“). *Bericht teilen* schickt ihn als Text (Mail, Teams …),
-  *CSV teilen* als Tabelle für Excel mit allen Einträgen und Projekt × Wochentag (Dezimalkomma)
+  *CSV teilen* als Tabelle für Excel mit allen Einträgen und Projekt × Wochentag (Dezimalkomma).
+  *Per Mail an …* öffnet mit einem Klick die Mail-App mit gespeichertem Empfänger, Betreff, Bericht als
+  Text und CSV im Anhang – nur noch auf Senden tippen. Die Adresse gibst du beim ersten Mal ein.
 * **Projekte**: Namen und Farben der sechs Projekte, Stopp-Feld, Tagesziel
 * **Buzzer**: Verbindung, Helligkeit, Ring ausrichten, WLAN einrichten, Firmware-Update per WLAN
 

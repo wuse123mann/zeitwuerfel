@@ -2,8 +2,16 @@
 
 package com.wuse123mann.zeitwuerfel
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -78,6 +86,8 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
     var woche by rememberSaveable { mutableStateOf(false) }
     var bearbeiten by remember { mutableStateOf<Ereignis?>(null) }
     var neu by remember { mutableStateOf(false) }
+    var mailDialog by remember { mutableStateOf(false) }
+    var mailAdresse by remember { mutableStateOf(einst.berichtMail) }
     val ctx = LocalContext.current
 
     Box(Modifier.fillMaxSize()) {
@@ -157,6 +167,20 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
                         }
                     }
                 }
+                val adresse = mailAdresse
+                Button(
+                    { if (adresse.isNullOrBlank()) mailDialog = true else perMail(ctx, db, montag, adresse) },
+                    Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.Email, null); Spacer(Modifier.width(8.dp))
+                    Text(if (adresse.isNullOrBlank()) "Per Mail senden …" else "Per Mail an $adresse")
+                }
+                if (!adresse.isNullOrBlank()) Text(
+                    "Empfänger ändern",
+                    Modifier.clickable { mailDialog = true }.padding(vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton({ berichtTeilen(ctx, bericht, montag, gesamt) }) {
                         Icon(Icons.Filled.Share, null); Spacer(Modifier.width(8.dp)); Text("Bericht teilen")
@@ -223,6 +247,41 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
             if (zeit != e.zeit) db.zeitAendern(e.id, zeit)
             bearbeiten = null
         }
+    }
+    if (mailDialog) {
+        var text by remember { mutableStateOf(mailAdresse ?: "") }
+        val gueltig = android.util.Patterns.EMAIL_ADDRESS.matcher(text.trim()).matches()
+        AlertDialog(
+            onDismissRequest = { mailDialog = false },
+            title = { Text("Wochenbericht per Mail") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("An diese Adresse geht der Bericht mit der CSV-Datei im Anhang. Deine Mail-App öffnet sich fertig ausgefüllt.")
+                    OutlinedTextField(
+                        text, { text = it }, label = { Text("E-Mail-Adresse") }, singleLine = true,
+                        isError = text.isNotBlank() && !gueltig,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    val a = text.trim()
+                    einst.berichtMail = a
+                    mailAdresse = a
+                    mailDialog = false
+                    perMail(ctx, db, LocalDate.parse(tagText).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)), a)
+                }, enabled = gueltig) { Text("Speichern & senden") }
+            },
+            dismissButton = {
+                Row {
+                    if (mailAdresse != null) TextButton({
+                        einst.berichtMail = null; mailAdresse = null; mailDialog = false
+                    }) { Text("Entfernen") }
+                    TextButton({ mailDialog = false }) { Text("Abbrechen") }
+                }
+            },
+        )
     }
     if (neu) {
         EintragDialog(einst, tag, null, { neu = false }) { zeit, seite ->
@@ -308,8 +367,8 @@ private fun tageText(z: Wochenzeile, montag: LocalDate): String =
     z.proTag.withIndex().filter { it.value >= 60 }
         .joinToString(" · ") { (d, s) -> "${wochentage[d]} ${kurzDauer(s)}" }
 
-/** Wochenbericht als Text (für Mail, Teams, WhatsApp …). */
-private fun berichtTeilen(ctx: Context, bericht: List<Wochenzeile>, montag: LocalDate, gesamt: Long) {
+/** Wochenbericht als Text. */
+private fun berichtText(bericht: List<Wochenzeile>, montag: LocalDate, gesamt: Long): String {
     val kw = montag.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
     val datum = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     val sb = StringBuilder("Zeiten KW $kw (${montag.format(datum)} – ${montag.plusDays(6).format(datum)})\n\n")
@@ -320,16 +379,62 @@ private fun berichtTeilen(ctx: Context, bericht: List<Wochenzeile>, montag: Loca
         sb.append("\n")
     }
     sb.append("\nGesamt: ${dauerText(gesamt)}\n")
+    return sb.toString()
+}
+
+/** Wochenbericht als Text teilen (Mail, Teams, WhatsApp …). */
+private fun berichtTeilen(ctx: Context, bericht: List<Wochenzeile>, montag: LocalDate, gesamt: Long) {
+    val kw = montag.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
     val senden = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, "Zeiten KW $kw")
-        putExtra(Intent.EXTRA_TEXT, sb.toString())
+        putExtra(Intent.EXTRA_TEXT, berichtText(bericht, montag, gesamt))
     }
     ctx.startActivity(Intent.createChooser(senden, "Bericht teilen"))
 }
 
-/** CSV mit allen Abschnitten der Woche, Summen je Projekt und Tabelle Projekt × Tag. */
+/**
+ * Ein Klick: Mail-App öffnet sich mit Empfänger, Betreff, Bericht als Text und CSV im Anhang.
+ * Nur noch auf Senden tippen.
+ */
+private fun perMail(ctx: Context, db: Datenbank, montag: LocalDate, adresse: String) {
+    val (von, _) = tagesgrenzen(montag)
+    val (_, bis) = tagesgrenzen(montag.plusDays(6))
+    val abschnitte = db.abschnitte(von, bis)
+    val bericht = wochenbericht(abschnitte, montag)
+    val kw = montag.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.dateien", csvDatei(ctx, db, montag))
+    val mail = Intent(Intent.ACTION_SEND).apply {
+        type = "text/csv"
+        putExtra(Intent.EXTRA_EMAIL, arrayOf(adresse))
+        putExtra(Intent.EXTRA_SUBJECT, "Zeiten KW $kw ${montag.year}")
+        putExtra(Intent.EXTRA_TEXT, berichtText(bericht, montag, abschnitte.sumOf { it.dauer }))
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        selector = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))  // nur Mail-Apps
+    }
+    try {
+        ctx.startActivity(mail)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(ctx, "Keine Mail-App gefunden", Toast.LENGTH_LONG).show()
+    }
+}
+
+/** CSV über das Teilen-Menü. */
 private fun exportieren(ctx: Context, db: Datenbank, montag: LocalDate) {
+    val kw = montag.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.dateien", csvDatei(ctx, db, montag))
+    val senden = Intent(Intent.ACTION_SEND).apply {
+        type = "text/csv"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, "Zeiten KW $kw")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    ctx.startActivity(Intent.createChooser(senden, "Zeiten teilen"))
+}
+
+/** CSV mit allen Abschnitten der Woche, Summen je Projekt und Tabelle Projekt × Tag. */
+private fun csvDatei(ctx: Context, db: Datenbank, montag: LocalDate): File {
     val (von, _) = tagesgrenzen(montag)
     val (_, bis) = tagesgrenzen(montag.plusDays(6))
     val abschnitte = db.abschnitte(von, bis)
@@ -355,12 +460,5 @@ private fun exportieren(ctx: Context, db: Datenbank, montag: LocalDate) {
     val ordner = File(ctx.cacheDir, "export").apply { mkdirs() }
     val datei = File(ordner, "Zeitbuzzer_${montag.year}_KW$kw.csv")
     datei.writeText(sb.toString())
-    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.dateien", datei)
-    val senden = Intent(Intent.ACTION_SEND).apply {
-        type = "text/csv"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_SUBJECT, "Zeiten KW $kw")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    ctx.startActivity(Intent.createChooser(senden, "Zeiten teilen"))
+    return datei
 }
