@@ -69,12 +69,18 @@ fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
                 },
                 color = schrift, fontSize = 28.sp, fontWeight = FontWeight.Bold,
             )
-            if (letztes != null) {
+            if (laeuft) {
                 Text(
-                    stoppuhr(jetzt - letztes.zeit),
+                    stoppuhr(jetzt - letztes!!.zeit),
                     color = schrift, fontSize = 48.sp, fontWeight = FontWeight.Light,
                 )
                 Text("seit ${uhrzeit(letztes.zeit)}", color = schrift.copy(alpha = 0.8f))
+            } else if (letztes != null) {
+                // gestoppt: keine laufende Uhr – es wird nichts erfasst
+                Text(
+                    "seit ${uhrzeit(letztes.zeit)} · es läuft keine Zeit",
+                    color = schrift.copy(alpha = 0.8f),
+                )
             } else {
                 Text("Dreh am Buzzer und drück, dann geht's los.", color = schrift)
             }
