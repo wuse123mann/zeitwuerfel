@@ -47,6 +47,8 @@ class BuzzerService : Service() {
         )
         startForeground(NR, benachrichtigung(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         Buzzer.start(this)
+        BuzzerWlan.start(this)
+        scope.launch(Dispatchers.IO) { BuzzerWlan.schleife() }
         val db = Datenbank.von(this)
         scope.launch {
             combine(Buzzer.status, db.version) { _, _ -> }.collect {
@@ -64,6 +66,7 @@ class BuzzerService : Service() {
     override fun onDestroy() {
         scope.cancel()
         Buzzer.stopp()
+        BuzzerWlan.stopp()
         super.onDestroy()
     }
 
@@ -77,7 +80,7 @@ class BuzzerService : Service() {
             .setSmallIcon(R.drawable.ic_stat_buzzer)
             .setContentIntent(oeffnen)
             .setOngoing(true)
-            .setSubText("Buzzer: " + status.zustand.text)
+            .setSubText(status.verbindungText())
         if (letztes != null && !letztes.pause) {
             b.setContentTitle(letztes.projekt)
                 .setColor(letztes.farbe)

@@ -135,6 +135,17 @@ class Einstellungen(context: Context) {
         get() = p.getFloat("ziel", 7.7f)
         set(v) = p.edit().putFloat("ziel", v).apply()
 
+    /** Letzte bekannte IP des Buzzers im WLAN (kommt per Bluetooth oder über die Suche im Netz). */
+    var buzzerIp: String?
+        get() = p.getString("buzzerIp", null)
+        set(v) = p.edit().putString("buzzerIp", v).apply()
+
+    /** Zugangs-Token für die WLAN-Schnittstelle des Buzzers (wird einmal erzeugt). */
+    val buzzerToken: String
+        get() = p.getString("buzzerToken", null)
+            ?: java.util.UUID.randomUUID().toString().replace("-", "").take(24)
+                .also { p.edit().putString("buzzerToken", it).apply() }
+
     /** Paket der Mail-App für „Per Mail an …“ (null = jedes Mal fragen). */
     var mailApp: String?
         get() = p.getString("mailApp", null)

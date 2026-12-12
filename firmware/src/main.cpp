@@ -17,7 +17,8 @@
 //
 // Optional verbindet er sich mit einem WLAN (bis zu 5 gespeichert, z. B. Büro und Home-Office; er
 // nimmt das stärkste erreichbare): Dann holt er die Uhrzeit per NTP aus dem Internet, und
-// Firmware-Updates laufen über dieses WLAN.
+// Firmware-Updates laufen über dieses WLAN. Im WLAN ist er als zeitbuzzer.local erreichbar: Die App
+// gleicht dann auch ohne Bluetooth ab (HTTP mit Token, den die App einmal per Bluetooth schickt).
 //
 // Die Wechsel werden gespeichert, bis die App sie per Bluetooth LE abgeholt
 // und bestätigt hat. Der Buzzer hängt am USB, er braucht keinen Akku und schläft nie.
@@ -29,10 +30,11 @@
 #include <U8g2lib.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <ESPmDNS.h>
 #include <Update.h>
 #include <sys/time.h>
 
-#define FW_VERSION "1.4.0"
+#define FW_VERSION "1.5.0"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -74,6 +76,7 @@ enum : uint8_t {
   CMD_WLAN       = 0x0F,  // u8 Länge, SSID, u8 Länge, Passwort: hinzufügen/ändern (SSID leer = alle vergessen)
   CMD_WLAN_WEG   = 0x10,  // u8 Länge, SSID: dieses WLAN vergessen
   CMD_PROJEKTE   = 0x11,  // u8 Anzahl (2–12), dann je Projekt r,g,b
+  CMD_TOKEN      = 0x14,  // u8 Länge, Token (max. 32) für den Zugriff über WLAN
   CMD_RINGMODUS  = 0x13,  // u8 laufendes Projekt ganzer Ring (1) / nur Abschnitt (0), u8 Auswahl ganzer Ring (1) / alle Abschnitte (0)
   CMD_EFFEKTE    = 0x12,  // u8 Modus (0 aus, 1 Farbe, 2 Effekte), u16 Minuten bis aus (0 = immer), r, g, b
 };
@@ -151,6 +154,8 @@ static bool wlanVersucht = false;     // mindestens ein Durchlauf ohne Erfolg
 
 static void updateStateChar(bool notify);
 static void wlanListeMelden();
+static void apiStarten();
+static char token[33] = "";          // Zugang über WLAN (setzt die App per Bluetooth)
 
 static void wlanSpeichern() {
   prefs.putUChar("wn", wlanAnzahl);
@@ -236,6 +241,7 @@ static void wlanPruefen() {
         wlanSchrittSetzen(W_VERBUNDEN);
         wlanVersucht = false;
         wlanListeMelden();
+        apiStarten();
       } else if (dauer > 20000) {
         WiFi.disconnect();
         wlanVersucht = true;
@@ -291,6 +297,7 @@ static void loadAll() {
   if (prefs.isKey("pfar")) prefs.getBytes("pfar", pausenFarbe, 3);
   effekteMinuten = prefs.getUShort("effmin", 60);
   laufendGanz = prefs.getBool("lganz", true);
+  strlcpy(token, prefs.getString("tok", "").c_str(), sizeof(token));
   auswahlGanz = prefs.getBool("aganz", false);
   if (aktuell >= numProj) aktuell = KEINS;
   if (letztes >= numProj) letztes = KEINS;
@@ -836,6 +843,7 @@ static void korrigieren(int p) {
 // ---------------------------------------------------------------- WLAN-Update
 static void runUpdateMode() {
   NimBLEDevice::deinit(true);
+  if (apiLaeuft) { api.stop(); apiLaeuft = false; }   // Port 80 frei für die Update-Seite
   String wo;
   if (wlanSchritt == W_VERBUNDEN && WiFi.status() == WL_CONNECTED) {
     wo = "http://" + WiFi.localIP().toString();   // im eigenen WLAN
@@ -893,6 +901,95 @@ static void runUpdateMode() {
 }
 
 // ---------------------------------------------------------------- Befehle
+// ---------------------------------------------------------------- WLAN-Schnittstelle
+// GET  /api/sync    → Zustand, WLAN und alle noch nicht bestätigten Ereignisse (JSON)
+// POST /api/befehl  → Befehl wie über Bluetooth, als Hex-Text (z. B. "0b02ff")
+// Beides nur mit Kopfzeile X-Token (kommt per Bluetooth von der App, Befehl 14).
+static WebServer api(80);
+static bool apiLaeuft = false;
+
+static String jsonText(const char* t) {
+  String o = "\"";
+  for (; *t; t++) {
+    char ch = *t;
+    if (ch == '"' || ch == '\\') { o += '\\'; o += ch; }
+    else if ((uint8_t)ch < 0x20) o += ' ';
+    else o += ch;
+  }
+  return o + "\"";
+}
+
+static bool apiErlaubt() {
+  if (token[0] == 0 || api.header("X-Token") != token) {
+    api.send(401, "text/plain", "Token fehlt oder falsch");
+    return false;
+  }
+  return true;
+}
+
+static void apiSync() {
+  if (!apiErlaubt()) return;
+  String j;
+  j.reserve(200 + eventCount * 32);
+  j += "{\"aktuell\":"; j += aktuell;
+  j += ",\"letztes\":"; j += letztes;
+  j += ",\"uhr\":"; j += timeValid() ? 1 : 0;
+  j += ",\"fw\":\"" FW_VERSION "\"";
+  j += ",\"wlan\":"; j += wlanZustand;
+  j += ",\"ip\":\""; j += WiFi.localIP().toString(); j += "\"";
+  j += ",\"wlanAktiv\":"; j += jsonText(wlanSchritt == W_VERBUNDEN ? WiFi.SSID().c_str() : "");
+  j += ",\"wlanListe\":[";
+  for (int i = 0; i < wlanAnzahl; i++) { if (i) j += ","; j += jsonText(wlanSsid[i]); }
+  j += "],\"ereignisse\":[";
+  for (int i = 0; i < eventCount; i++) {
+    if (i) j += ",";
+    j += "["; j += events[i].seq; j += ","; j += events[i].epoch; j += ",";
+    j += events[i].proj; j += ","; j += events[i].art; j += "]";
+  }
+  j += "]}";
+  api.send(200, "application/json", j);
+}
+
+static int hexWert(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+static void apiBefehl() {
+  if (!apiErlaubt()) return;
+  String h = api.arg("plain");
+  h.trim();
+  Cmd cmd;
+  cmd.len = 0;
+  for (int i = 0; i + 1 < (int)h.length() && cmd.len < sizeof(cmd.data); i += 2) {
+    int a = hexWert(h[i]), b = hexWert(h[i + 1]);
+    if (a < 0 || b < 0) { api.send(400, "text/plain", "kein Hex"); return; }
+    cmd.data[cmd.len++] = (a << 4) | b;
+  }
+  if (cmd.len == 0) { api.send(400, "text/plain", "leer"); return; }
+  xQueueSend(cmdQueue, &cmd, 0);
+  api.send(200, "text/plain", "ok");
+}
+
+static void apiStarten() {
+  MDNS.end();
+  if (MDNS.begin("zeitbuzzer")) MDNS.addService("zeitbuzzer", "tcp", 80);
+  if (apiLaeuft) return;
+  static const char* kopf[] = {"X-Token"};
+  api.collectHeaders(kopf, 1);
+  api.on("/api/sync", HTTP_GET, apiSync);
+  api.on("/api/befehl", HTTP_POST, apiBefehl);
+  api.on("/", HTTP_GET, []() {
+    api.send(200, "text/html", "<meta name=viewport content='width=device-width'><h2>Zeitbuzzer " FW_VERSION
+      "</h2><p>Die Zeiten zeigt die App.</p>");
+  });
+  api.onNotFound([]() { api.send(404, "text/plain", "nicht gefunden"); });
+  api.begin();
+  apiLaeuft = true;
+}
+
 static int dumpIndex = -1;
 static uint32_t lastDumpSend = 0;
 
@@ -948,6 +1045,18 @@ static void handleCmd(const Cmd& c) {
       if (letztes != KEINS && letztes >= numProj) letztes = KEINS;
       if (auswahl >= numProj) auswahl = 0;
       updateStateChar(true);
+      break;
+    }
+    case CMD_TOKEN: {
+      if (c.len < 2) break;
+      int l = min((int)d[0], min(32, (int)c.len - 2));
+      char t[33];
+      memcpy(t, d + 1, l);
+      t[l] = 0;
+      if (strcmp(t, token) != 0) {
+        strlcpy(token, t, sizeof(token));
+        prefs.putString("tok", token);
+      }
       break;
     }
     case CMD_RINGMODUS:
@@ -1214,6 +1323,7 @@ void loop() {
   while (xQueueReceive(cmdQueue, &c, 0) == pdTRUE) handleCmd(c);
   uhrPruefen();
   wlanPruefen();
+  if (apiLaeuft) api.handleClient();
   pumpDump();
   eingaben();
   zeichnen();

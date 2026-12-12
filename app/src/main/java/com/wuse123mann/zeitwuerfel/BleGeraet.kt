@@ -35,7 +35,18 @@ data class GeraetStatus(
     val wlanAktiv: String = "",
     /** Alle im Buzzer gespeicherten WLANs. */
     val wlanListe: List<String> = emptyList(),
+    /** Abgleich gerade über WLAN statt Bluetooth. */
+    val ueberWlan: Boolean = false,
 )
+
+/** Per Bluetooth oder WLAN erreichbar. */
+val GeraetStatus.erreichbar get() = zustand == Zustand.VERBUNDEN || ueberWlan
+
+fun GeraetStatus.verbindungText(): String = when {
+    zustand == Zustand.VERBUNDEN -> "Verbunden über Bluetooth"
+    ueberWlan -> "Verbunden über WLAN" + if (ip.isNotEmpty()) " ($ip)" else ""
+    else -> zustand.text
+}
 
 enum class Zustand(val text: String) {
     AUS("Nicht aktiv"),
@@ -123,7 +134,10 @@ abstract class BleGeraet(
         beschaeftigt = false
     }
 
-    protected fun schreiben(daten: ByteArray) = einreihen { g ->
+    /** Befehl an das Gerät; Unterklassen können einen anderen Weg (z. B. WLAN) wählen. */
+    protected open fun schreiben(daten: ByteArray) = bleSchreiben(daten)
+
+    protected fun bleSchreiben(daten: ByteArray) = einreihen { g ->
         val ch = g.getService(service)?.getCharacteristic(chSteuerung) ?: return@einreihen false
         g.writeCharacteristic(ch, daten, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
             android.bluetooth.BluetoothStatusCodes.SUCCESS
@@ -286,5 +300,7 @@ abstract class BleGeraet(
 
     fun befehl(vararg bytes: Int) = schreiben(ByteArray(bytes.size) { bytes[it].toByte() })
 
-    val verbunden get() = _status.value.zustand == Zustand.VERBUNDEN
+    val bleVerbunden get() = _status.value.zustand == Zustand.VERBUNDEN
+
+    open val verbunden get() = bleVerbunden
 }

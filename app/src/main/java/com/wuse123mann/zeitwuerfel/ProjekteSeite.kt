@@ -84,7 +84,7 @@ fun ProjekteSeite(einst: Einstellungen) {
                                 delay(4000)
                                 Buzzer.befehl(Buzzer.CMD_SHOW_FACE, 0xFF)
                             }
-                        }, enabled = buzzer.zustand == Zustand.VERBUNDEN) {
+                        }, enabled = buzzer.erreichbar) {
                             Icon(Icons.Outlined.Lightbulb, "Abschnitt am Buzzer zeigen")
                         }
                     }

@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.dp
 fun BuzzerKarte(einst: Einstellungen) {
     val ctx = LocalContext.current
     val status by Buzzer.status.collectAsState()
-    val verbunden = status.zustand == Zustand.VERBUNDEN
+    val verbunden = status.erreichbar
     var hell by remember { mutableFloatStateOf(einst.buzzerHelligkeit.toFloat()) }
     var start by remember { mutableFloatStateOf(einst.buzzerStartLed.toFloat()) }
     var ringUm by remember { mutableStateOf(einst.buzzerRingUmgekehrt) }
@@ -73,7 +73,7 @@ fun BuzzerKarte(einst: Einstellungen) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Zeitbuzzer", style = MaterialTheme.typography.titleLarge)
-            Text(status.zustand.text)
+            Text(status.verbindungText())
             if (status.zustand == Zustand.AUS) {
                 Button({ BuzzerService.starten(ctx) }) { Text("Verbindung starten") }
             }

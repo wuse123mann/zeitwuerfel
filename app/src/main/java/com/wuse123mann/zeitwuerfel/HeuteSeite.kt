@@ -73,7 +73,7 @@ fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
         }
 
         Text(
-            "Buzzer: " + buzzer.zustand.text,
+            "Buzzer: " + buzzer.verbindungText(),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

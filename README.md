@@ -172,7 +172,21 @@ Was es bringt:
 * **Updates im eigenen WLAN**: *Firmware-Update per WLAN* öffnet die Update-Seite unter der IP des
   Buzzers (steht auch am Display), statt eines eigenen Update-WLANs.
 
-Die Zeiten selbst gehen weiter nur per Bluetooth ans Handy.
+* **Abgleich ohne Bluetooth**: Ist das Handy im selben WLAN, holt die App die Wechsel auch über WLAN
+  ab und schickt Einstellungen hin (Anzeige „Verbunden über WLAN“). Der Buzzer ist dort als
+  `zeitbuzzer.local` erreichbar, die App findet ihn von selbst. Bluetooth hat Vorrang, wenn es
+  verbunden ist. Zum allerersten Einrichten (WLAN-Daten und Zugangs-Token) braucht es Bluetooth.
+  In Firmen-WLANs mit „Client-Isolation“ sehen sich Handy und Buzzer nicht – dann bleibt es bei
+  Bluetooth.
+
+## WLAN-Schnittstelle
+
+Nur mit Kopfzeile `X-Token` (die App schickt den Token einmal per Bluetooth, Befehl `14`):
+
+| Aufruf | Antwort |
+|---|---|
+| `GET /api/sync` | JSON: `aktuell`, `letztes`, `uhr`, `fw`, `wlan`, `ip`, `wlanAktiv`, `wlanListe`, `ereignisse` (je `[seq, zeit, projekt, art]`) |
+| `POST /api/befehl` | Befehl wie über Bluetooth als Hex-Text, z. B. `03` + seq zum Bestätigen |
 
 ## Bluetooth-Protokoll
 
@@ -182,6 +196,6 @@ Service `7a3e1001-2f5d-4c1b-9b0e-5a7c3e9d0001`, Gerätename `Zeitbuzzer`
 |---|---|---|
 | Zustand | `…1002` read/notify | laufendes Projekt (0–11, 255 = keins), letztes Projekt, Uhr gültig, WLAN (0 aus, 1 verbindet, 2 verbunden, 3 Fehler), IP (4 Byte) |
 | Ereignis | `…1003` notify | seq (u32), Unix-Zeit (u32), Projekt (u8, `FE` = Stopp), Art (u8: 0 Wechsel, 1 Korrektur) |
-| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB (alt, nur Projekt 1–6) · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Stopp-Feld · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) · `0E` Projektname (u8 Projekt, UTF-8, max. 32 Byte) · `11` Projekte (u8 Anzahl 2–12, je r,g,b) · `13` Ring-Anzeige (u8 laufend ganz, u8 Auswahl ganz) · `12` Ring bei Stopp (u8 Modus 0 aus/1 Farbe/2 Effekte, u16 Minuten, 0 = immer, r, g, b) · `0F` WLAN speichern (u8 Länge + SSID, u8 Länge + Passwort; gleicher Name ändert, leere SSID = alle vergessen) · `10` WLAN vergessen (u8 Länge + SSID) |
+| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB (alt, nur Projekt 1–6) · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Stopp-Feld · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) · `0E` Projektname (u8 Projekt, UTF-8, max. 32 Byte) · `11` Projekte (u8 Anzahl 2–12, je r,g,b) · `14` Token für WLAN (u8 Länge, Text) · `13` Ring-Anzeige (u8 laufend ganz, u8 Auswahl ganz) · `12` Ring bei Stopp (u8 Modus 0 aus/1 Farbe/2 Effekte, u16 Minuten, 0 = immer, r, g, b) · `0F` WLAN speichern (u8 Länge + SSID, u8 Länge + Passwort; gleicher Name ändert, leere SSID = alle vergessen) · `10` WLAN vergessen (u8 Länge + SSID) |
 | Info | `…1005` read | Firmware-Version |
 | WLANs | `…1006` read/notify | Text, je Zeile ein WLAN: zuerst das verbundene (leer = keins), dann alle gespeicherten |

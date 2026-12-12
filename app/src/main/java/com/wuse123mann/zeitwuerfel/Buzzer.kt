@@ -1,12 +1,13 @@
 package com.wuse123mann.zeitwuerfel
 
+import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
 
 /**
- * Bluetooth-LE-Verbindung zum Zeitbuzzer (timeBuzzer-Nachbau) mit sechs Projekten:
- * Drehen wählt, Drücken startet bzw. stoppt, lang Drücken korrigiert.
+ * Verbindung zum Zeitbuzzer (timeBuzzer-Nachbau): Bluetooth LE, und im selben WLAN alternativ über
+ * HTTP ([BuzzerWlan]). Bluetooth hat Vorrang; ist es nicht verbunden, geht alles über WLAN.
  * [GeraetStatus.seite] ist das laufende Projekt.
  */
 object Buzzer : BleGeraet(
@@ -30,6 +31,7 @@ object Buzzer : BleGeraet(
     const val CMD_PROJEKTE = 0x11
     const val CMD_EFFEKTE = 0x12
     const val CMD_RINGMODUS = 0x13
+    const val CMD_TOKEN = 0x14
     const val MAX_WLANS = 5
     private val chWlans = UUID.fromString("7a3e1006-2f5d-4c1b-9b0e-5a7c3e9d0001")
     private const val MAX_NAME = 32
@@ -41,7 +43,21 @@ object Buzzer : BleGeraet(
         get() = einst.buzzerAdresse
         set(v) { einst.buzzerAdresse = v }
 
+    override val verbunden get() = bleVerbunden || _status.value.ueberWlan
+
+    override fun schreiben(daten: ByteArray) {
+        if (bleVerbunden) bleSchreiben(daten)
+        else if (_status.value.ueberWlan) BuzzerWlan.senden(daten)
+    }
+
+    /** Zugangs-Token für WLAN (nur per Bluetooth). */
+    private fun tokenSenden() {
+        val t = einst.buzzerToken.toByteArray(Charsets.UTF_8)
+        bleSchreiben(byteArrayOf(CMD_TOKEN.toByte(), t.size.toByte()) + t)
+    }
+
     override fun einrichten() {
+        tokenSenden()
         benachrichtigungAn(chZustand)
         benachrichtigungAn(chEreignis)
         benachrichtigungAn(chWlans)
@@ -60,22 +76,10 @@ object Buzzer : BleGeraet(
         when (uuid) {
             chEreignis -> if (v.size >= 10) {
                 val seq = b.int.toLong() and 0xFFFFFFFFL
-                var zeit = b.int.toLong() and 0xFFFFFFFFL
+                val zeit = b.int.toLong() and 0xFFFFFFFFL
                 val projekt = b.get().toInt() and 0xFF
                 val art = b.get().toInt() and 0xFF
-                if (zeit < 1_600_000_000L) zeit = System.currentTimeMillis() / 1000  // Buzzer ohne Uhrzeit
-                val seiten = einst.seiten()
-                val p = einst.pauseSeite
-                when {
-                    projekt == STOPP ->
-                        db.einfuegen(zeit, p, "Pause", seiten[p].farbe, true)
-                    projekt in seiten.indices && art == ART_KORREKTUR ->
-                        db.korrigieren(zeit, projekt, if (projekt == p) "Pause" else seiten[projekt].name,
-                            seiten[projekt].farbe, projekt == p)
-                    projekt in seiten.indices ->
-                        db.einfuegen(zeit, projekt, if (projekt == p) "Pause" else seiten[projekt].name,
-                            seiten[projekt].farbe, projekt == p)
-                }
+                ereignis(zeit, projekt, art)
                 seqErhalten(seq)
                 beiAenderung?.invoke()
             }
@@ -85,6 +89,7 @@ object Buzzer : BleGeraet(
                 if (v.size >= 8) {
                     val ip = (4..7).joinToString(".") { (v[it].toInt() and 0xFF).toString() }
                     s = s.copy(wlan = v[3].toInt() and 0xFF, ip = if (ip == "0.0.0.0") "" else ip)
+                    if (ip != "0.0.0.0") einst.buzzerIp = ip   // für den Abgleich über WLAN
                 }
                 _status.value = s
             }
@@ -97,6 +102,61 @@ object Buzzer : BleGeraet(
                 )
             }
         }
+    }
+
+    /** Ein Wechsel vom Buzzer (über Bluetooth oder WLAN) in die Datenbank. */
+    private fun ereignis(zeitRoh: Long, projekt: Int, art: Int) {
+        val zeit = if (zeitRoh < 1_600_000_000L) System.currentTimeMillis() / 1000 else zeitRoh  // ohne Uhrzeit
+        val seiten = einst.seiten()
+        val p = einst.pauseSeite
+        when {
+            projekt == STOPP ->
+                db.einfuegen(zeit, p, "Pause", seiten[p].farbe, true)
+            projekt in seiten.indices && art == ART_KORREKTUR ->
+                db.korrigieren(zeit, projekt, if (projekt == p) "Pause" else seiten[projekt].name,
+                    seiten[projekt].farbe, projekt == p)
+            projekt in seiten.indices ->
+                db.einfuegen(zeit, projekt, if (projekt == p) "Pause" else seiten[projekt].name,
+                    seiten[projekt].farbe, projekt == p)
+        }
+    }
+
+    /** Antwort von /api/sync (Hauptthread): Zustand übernehmen, Wechsel speichern und bestätigen. */
+    fun wlanDaten(j: JSONObject) {
+        if (!bereit || bleVerbunden) return
+        val neu = !_status.value.ueberWlan
+        val a = j.optInt("aktuell", 255)
+        val liste = j.optJSONArray("wlanListe")
+        _status.value = _status.value.copy(
+            ueberWlan = true,
+            seite = if (a < Einstellungen.MAX_PROJEKTE) a else -1,
+            firmware = j.optString("fw", _status.value.firmware),
+            wlan = j.optInt("wlan", 2),
+            ip = j.optString("ip", ""),
+            wlanAktiv = j.optString("wlanAktiv", ""),
+            wlanListe = if (liste == null) emptyList() else (0 until liste.length()).map { liste.getString(it) },
+        )
+        val ev = j.optJSONArray("ereignisse")
+        var hoechste = 0L
+        if (ev != null) for (i in 0 until ev.length()) {
+            val e = ev.getJSONArray(i)
+            ereignis(e.getLong(1), e.getInt(2), e.getInt(3))
+            hoechste = maxOf(hoechste, e.getLong(0))
+        }
+        if (hoechste > 0) {
+            schreiben(le(CMD_ACK, hoechste.toInt()))
+            beiAenderung?.invoke()
+        }
+        if (neu) {  // gerade über WLAN gefunden: Uhrzeit und Einstellungen wie beim Verbinden
+            uhrzeitSetzen()
+            einstellungenSenden()
+            aktuellSenden()
+        }
+    }
+
+    /** WLAN nicht (mehr) erreichbar. */
+    fun wlanWeg() {
+        if (_status.value.ueberWlan) _status.value = _status.value.copy(ueberWlan = false)
     }
 
     /** Farben, Pause-Projekt, Helligkeit und Ausrichtung des Rings schicken. */
