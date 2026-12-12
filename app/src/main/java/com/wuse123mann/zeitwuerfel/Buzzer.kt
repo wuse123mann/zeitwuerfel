@@ -39,6 +39,7 @@ object Buzzer : BleGeraet(
 
     private const val STOPP = 0xFE
     private const val ART_KORREKTUR = 1
+    private const val ART_BEENDET = 2
 
     override var gespeicherteAdresse: String?
         get() = einst.buzzerAdresse
@@ -112,7 +113,7 @@ object Buzzer : BleGeraet(
         val p = einst.pauseSeite
         when {
             projekt == STOPP ->
-                db.einfuegen(zeit, p, "Pause", seiten[p].farbe, true)
+                db.einfuegen(zeit, p, if (art == ART_BEENDET) BEENDET else "Pause", seiten[p].farbe, true)
             projekt in seiten.indices && art == ART_KORREKTUR ->
                 db.korrigieren(zeit, projekt, if (projekt == p) "Pause" else seiten[projekt].name,
                     seiten[projekt].farbe, projekt == p)
@@ -251,7 +252,7 @@ object Buzzer : BleGeraet(
         val l = db.letztes()
         val aktuell = if (l == null || l.pause) 0xFF else l.seite
         val letztesProjekt = db.letztesProjekt()?.seite ?: 0xFF
-        befehl(CMD_AKTUELL, aktuell, letztesProjekt)
+        befehl(CMD_AKTUELL, aktuell, letztesProjekt, if (l?.istBeendet() == true) 1 else 0)
     }
 }
 

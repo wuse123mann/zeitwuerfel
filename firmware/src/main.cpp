@@ -10,6 +10,8 @@
 //  * Kurz drücken ohne Auswahl: läuft etwas, wird gestoppt; sonst läuft das letzte Projekt weiter.
 //  * Lang drücken (1 s) in der Auswahl korrigiert: Die Zeit seit dem letzten Wechsel gehört
 //    dann zum gewählten Projekt, ohne neuen Startzeitpunkt.
+//  * Lang drücken auf dem Stopp-Feld oder ohne Auswahl beendet die Aufzeichnung ganz („Beendet“):
+//    keine Pause, Ring und Display bleiben aus, bis wieder ein Projekt startet.
 //  * Läuft ein Projekt, leuchtet der ganze Ring in seiner Farbe und das Display zeigt den Namen.
 //    Gestoppt zeigt der Ring je nach App-Einstellung nichts, eine eigene Farbe oder zufällig
 //    wechselnde Effekte (mit Zeitlimit),
@@ -36,7 +38,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.5.4"
+#define FW_VERSION "1.6.0"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -72,7 +74,7 @@ enum : uint8_t {
   CMD_LIGHT      = 0x07,  // u8 Helligkeit
   CMD_PAUSE_FACE = 0x08,  // u8 Projekt, das als Pause gilt
   CMD_UPDATE     = 0x09,  // WLAN-Update-Modus starten
-  CMD_AKTUELL    = 0x0B,  // u8 laufendes Projekt (0xFF = keins), u8 letztes Projekt
+  CMD_AKTUELL    = 0x0B,  // u8 laufendes Projekt (0xFF = keins), u8 letztes Projekt, [u8 1 = beendet]
   CMD_AUSRICHT   = 0x0D,  // u8 Start-LED, u8 Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten
   CMD_NAME       = 0x0E,  // u8 Projekt, dann der Name als UTF-8 (max. 32 Byte)
   CMD_WLAN       = 0x0F,  // u8 Länge, SSID, u8 Länge, Passwort: hinzufügen/ändern (SSID leer = alle vergessen)
@@ -86,7 +88,7 @@ enum : uint8_t {
 
 enum : uint8_t { WLAN_AUS = 0, WLAN_VERBINDE = 1, WLAN_VERBUNDEN = 2, WLAN_FEHLER = 3 };
 
-enum : uint8_t { ART_WECHSEL = 0, ART_KORREKTUR = 1 };
+enum : uint8_t { ART_WECHSEL = 0, ART_KORREKTUR = 1, ART_BEENDET = 2 };
 
 // ---------------------------------------------------------------- Ereignisse
 struct __attribute__((packed)) Event {
@@ -113,6 +115,7 @@ static bool laufendGanz = true;        // laufendes Projekt: ganzer Ring statt n
 static bool auswahlGanz = false;       // beim Drehen: ganzer Ring in der Farbe des gewählten Projekts
 static uint8_t brightness = 120;
 static uint8_t pauseProj = 5;
+static bool beendet = false;      // Aufzeichnung ganz beendet (nicht nur Pause)
 static uint8_t ledStart = 0;      // LED, bei der Projekt 1 beginnt
 static uint8_t ausrichtBits = 0;
 
@@ -281,6 +284,7 @@ static void saveEvents() {
 static void saveLauf() {
   prefs.putUChar("akt", aktuell);
   prefs.putUChar("let", letztes);
+  prefs.putBool("end", beendet);
 }
 
 static void loadAll() {
@@ -296,6 +300,7 @@ static void loadAll() {
   ausrichtBits = prefs.getUChar("bits", ausrichtBits);
   wlanLaden();
   aktuell = prefs.getUChar("akt", KEINS);
+  beendet = prefs.getBool("end", false);
   letztes = prefs.getUChar("let", KEINS);
   numProj = constrain(prefs.getUChar("np", 6), 2, MAX_PROJ);
   pausenModus = prefs.getUChar("pmod", prefs.getBool("eff", true) ? PAUSE_EFFEKTE : PAUSE_AUS);
@@ -524,7 +529,7 @@ static void hsv(uint16_t h, uint8_t* rgb) {
 }
 
 static bool schonerAktiv(uint32_t now) {
-  if (pausenModus == PAUSE_AUS || aktuell != KEINS || modus != ANZEIGE || zeigeProj >= 0) return false;
+  if (pausenModus == PAUSE_AUS || beendet || aktuell != KEINS || modus != ANZEIGE || zeigeProj >= 0) return false;
   if (gestopptMs == 0) gestopptMs = now;
   uint32_t seit = now - gestopptMs;
   if (seit < 3000) return false;                                     // erst nach dem Ausblenden
@@ -755,13 +760,13 @@ static void oledAnzeigen(int modusJetzt, int auswahlJetzt, int zeigen) {
   if (zeigen >= 0) {
     name = namen[zeigen];
   } else if (modusJetzt == 1) {
-    titel = auswahlJetzt == pauseProj ? "Drücken = stoppen" : "Drücken = starten";
+    titel = auswahlJetzt == pauseProj ? "kurz Pause, lang Ende" : "Drücken = starten";
     name = auswahlJetzt == pauseProj ? "Stopp" : namen[auswahlJetzt];
   } else if (aktuell != KEINS) {
     name = namen[aktuell];
     gestopptSeit = 0;
   } else {
-    name = "Gestoppt";
+    name = beendet ? "Beendet" : "Gestoppt";
     if (gestopptSeit == 0) gestopptSeit = now;
     ausmachen = now - gestopptSeit > 20000;
   }
@@ -885,6 +890,7 @@ static void addEvent(uint8_t proj, uint8_t art) {
 // ---------------------------------------------------------------- Aktionen
 static void starten(int p) {
   if (p == pauseProj) return;
+  beendet = false;
   aktuell = p;
   letztes = p;
   addEvent(p, ART_WECHSEL);
@@ -898,6 +904,7 @@ static void anhalten() {
   if (aktuell == KEINS) return;
   int war = aktuell;
   aktuell = KEINS;
+  beendet = false;
   addEvent(STOPP, ART_WECHSEL);
   saveLauf();
   updateStateChar(true);
@@ -905,7 +912,21 @@ static void anhalten() {
   letzteLokaleAktion = millis();
 }
 
+// Aufzeichnung ganz beenden (auch aus der Pause heraus)
+static void beenden() {
+  if (beendet && aktuell == KEINS) return;
+  int war = aktuell != KEINS ? aktuell : pauseProj;
+  aktuell = KEINS;
+  beendet = true;
+  addEvent(STOPP, ART_BEENDET);
+  saveLauf();
+  updateStateChar(true);
+  effektStarten(E_STOPP, war);
+  letzteLokaleAktion = millis();
+}
+
 static void korrigieren(int p) {
+  beendet = false;
   addEvent(p, ART_KORREKTUR);
   if (p == pauseProj) {
     aktuell = KEINS;
@@ -1189,9 +1210,11 @@ static void handleCmd(const Cmd& c) {
       if (millis() - letzteLokaleAktion < 1500) break;
       uint8_t a = d[0] < numProj && d[0] != pauseProj ? d[0] : KEINS;
       uint8_t l = d[1] < numProj ? d[1] : letztes;
-      if (a != aktuell || l != letztes) {
+      bool b = a == KEINS && c.len >= 4 && d[2];   // 3. Byte (neu): Aufzeichnung beendet
+      if (a != aktuell || l != letztes || b != beendet) {
         aktuell = a;
         letztes = l;
+        beendet = b;
         saveLauf();
         updateStateChar(true);
       }
@@ -1332,9 +1355,13 @@ static void eingaben() {
       }
       break;
     case T_LANG:
+      zeigeProj = -1;
       if (modus == AUSWAHL) {
         modus = ANZEIGE;
-        korrigieren(auswahl);
+        if (auswahl == pauseProj) beenden();
+        else korrigieren(auswahl);
+      } else {
+        beenden();
       }
       break;
     default:

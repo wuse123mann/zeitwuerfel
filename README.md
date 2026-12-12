@@ -25,6 +25,7 @@ STL-Dateien.
 | **Kurz drücken in der Auswahl** | startet das gewählte Projekt. Das Stopp-Feld stoppt. |
 | **Kurz drücken ohne Auswahl** | läuft etwas, wird gestoppt; sonst geht das zuletzt gelaufene Projekt weiter. |
 | **Lang drücken (1 s) in der Auswahl** | **Korrektur**: Die Zeit seit dem letzten Wechsel gehört zum gewählten Projekt, ohne neuen Startzeitpunkt. Praktisch, wenn du vergessen hast umzuschalten. Der Ring blinkt dreimal. |
+| **Lang drücken auf dem Stopp-Feld oder ohne Auswahl** | **Beenden**: Die Aufzeichnung hört ganz auf (z. B. Feierabend). Anders als bei der Pause bleiben Ring und Display aus, und in der App läuft keine Pausenuhr. Drehen und Drücken startet wieder. |
 | **Ring leuchtet** | in der Farbe des laufenden Projekts, ganz oder nur in dessen Abschnitt (Einstellung **Ring-Anzeige**). Gestoppt zeigt er je nach Einstellung in der App (**Ring bei Stopp**) nichts, eine **eigene Farbe** oder **zufällige Effekte** (Regenbogen, Komet, Atmen, Funkeln, Feuer, Scanner, Farbrad), mit Zeitlimit (15 min, 1 h, 4 h oder nie); Drehen weckt ihn wieder. |
 | **Display** | zeigt den Namen des laufenden Projekts, beim Drehen den des gewählten. Gestoppt steht kurz „Gestoppt“ da, dann geht es aus. Die Namen kommen aus der App. |
 
@@ -35,7 +36,9 @@ wenn ein WLAN eingerichtet ist, zusätzlich per NTP aus dem Internet.
 
 ## Die App
 
-* **Heute**: laufendes Projekt mit Stoppuhr, Tagessumme mit Tagesziel, Zeitleiste und Summe je Projekt
+* **Heute**: laufendes Projekt mit Stoppuhr, Tagessumme mit Tagesziel, Zeitleiste und Summe je Projekt.
+  Projekte lassen sich hier auch direkt starten, **stoppen (Pause)** oder **beenden** – auch ohne
+  Verbindung, der Buzzer übernimmt den Stand beim nächsten Verbinden
 * **Verlauf**: Tag oder Woche, einzelne Einträge korrigieren. Die Woche hat einen **Wochenbericht**:
   jedes Projekt mit seiner Summe über alle Tage und darunter, an welchen Tagen wie viel
   (z. B. „Projekt A 2:00 h – Mo 1:00 · Mi 1:00“). *Bericht teilen* schickt ihn als Text (Mail, Teams …),
