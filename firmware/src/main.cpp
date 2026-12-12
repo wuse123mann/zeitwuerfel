@@ -36,7 +36,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.5.3"
+#define FW_VERSION "1.5.4"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -316,26 +316,50 @@ static void loadAll() {
 }
 
 // ---------------------------------------------------------------- Drehgeber
-// Jeder gültige Wechsel der beiden Signale zählt eine Viertelraste.
+// Jeder gültige Wechsel der beiden Signale zählt eine Viertelraste. Gezählt wird aber erst, wenn
+// der Drehgeber wieder in einer Raste liegt (Ruhelage der Signale): dann zählt eine Raste in die
+// Richtung, in die mindestens eine halbe Raste gedreht wurde, und der Zähler beginnt neu.
+// So kann Prellen oder ein verpasster Wechsel den Zähler nicht dauerhaft gegen die spürbaren
+// Rasten verschieben (sonst „mal ein Klick, mal zwei“ pro Projekt).
 static const int8_t ENC_TAB[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 static volatile uint8_t encAlt = 0;
-static volatile int16_t encViertel = 0;
+static volatile uint8_t encRuhe = 3;      // Signale in der Raste (beim Start gelesen, lernt nach)
+static volatile int8_t encViertel = 0;    // Viertel seit der letzten Raste
+static volatile int16_t encGezaehlt = 0;  // ganze Rasten, noch nicht abgeholt
 static portMUX_TYPE encMux = portMUX_INITIALIZER_UNLOCKED;
 
 static void IRAM_ATTR encIsr() {
   uint8_t s = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
   portENTER_CRITICAL_ISR(&encMux);
-  encViertel += ENC_TAB[(encAlt << 2) | s];
-  encAlt = s;
+  if (s != encAlt) {
+    encViertel += ENC_TAB[(encAlt << 2) | s];
+    encAlt = s;
+    bool halbe = ausrichtBits & 4;          // 2 Wechsel pro Raste: Ruhe bei 00 und 11
+    if (s == encRuhe || (halbe && s == (encRuhe ^ 3))) {
+      int8_t schwelle = halbe ? 1 : 2;
+      if (encViertel >= schwelle) encGezaehlt++;
+      else if (encViertel <= -schwelle) encGezaehlt--;
+      encViertel = 0;
+    }
+  }
   portEXIT_CRITICAL_ISR(&encMux);
 }
 
-// Ganze Rasten seit dem letzten Aufruf (Rest bleibt stehen)
+// Ganze Rasten seit dem letzten Aufruf
 static int encRasten() {
-  int proRaste = (ausrichtBits & 4) ? 2 : 4;
+  // Nachlernen: liegt der Knopf 1 s still außerhalb der gemerkten Ruhelage, aber mit offenem
+  // Zähler, war die Ruhelage falsch (z. B. beim Einschalten gerade gedreht) → diese übernehmen.
+  static uint8_t stillZustand = 0xFF;
+  static uint32_t stillSeit = 0;
+  uint8_t s = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
+  if (s != stillZustand) { stillZustand = s; stillSeit = millis(); }
   portENTER_CRITICAL(&encMux);
-  int r = encViertel / proRaste;
-  encViertel -= r * proRaste;
+  if (millis() - stillSeit > 1000 && encViertel != 0 && s == encAlt) {
+    encRuhe = s;
+    encViertel = 0;
+  }
+  int r = encGezaehlt;
+  encGezaehlt = 0;
   portEXIT_CRITICAL(&encMux);
   return (ausrichtBits & 2) ? -r : r;
 }
@@ -1349,6 +1373,7 @@ void setup() {
   }
 
   encAlt = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
+  encRuhe = encAlt;
   attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), encIsr, CHANGE);
   attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), encIsr, CHANGE);
 
