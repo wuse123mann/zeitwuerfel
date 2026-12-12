@@ -38,7 +38,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.6.2"
+#define FW_VERSION "1.6.3"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -427,6 +427,15 @@ static void setzen(int pos, const uint8_t* c, int level) {  // level 0..255
   if (bunt && v[2] > 0 && v[2] >= v[0] && v[0] > v[1]) {
     float t = (float)(v[0] - v[1]) / (v[2] - v[1]);
     if (t < 0.4f) v[0] = v[1] + (int)(0.4f * powf(t / 0.4f, 0.3f) * (v[2] - v[1]) + 0.5f);
+  }
+  // Grün-Ausgleich: Die grüne LED ist bei gleichem Wert etwa doppelt so hell wie die rote und
+  // wirkt dadurch hell und gelblich („Limette“). Grüne Farben (Grün vorne) werden dunkler und
+  // ein Rotanteil wird zurückgenommen. Je näher an Gelb oder Türkis, desto weniger.
+  if (bunt && v[1] > 0 && v[1] >= v[0] && v[1] >= v[2]) {
+    float w = (float)(v[1] - max(v[0], v[2])) / v[1];        // 1 = reines Grün, 0 = Gelb/Türkis
+    if (v[0] > v[2]) v[0] = v[2] + (int)((v[0] - v[2]) * (1.0f - 0.6f * w));
+    float f = 1.0f - 0.35f * w;
+    for (int k = 0; k < 3; k++) v[k] = (int)(v[k] * f + 0.5f);
   }
   for (int k = 0; k < 3; k++) p[k] = v[k] * l / 255;
 }
