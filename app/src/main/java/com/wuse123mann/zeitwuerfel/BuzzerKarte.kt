@@ -65,6 +65,7 @@ fun BuzzerKarte(einst: Einstellungen) {
     var drehUm by remember { mutableStateOf(einst.buzzerDrehUmgekehrt) }
     var halb by remember { mutableStateOf(einst.buzzerHalbeRasten) }
     var update by remember { mutableStateOf(false) }
+    var updateAp by remember { mutableStateOf(false) }   // zweiter Schritt: mit dem Update-WLAN verbinden
     var laufendGanz by remember { mutableStateOf(einst.buzzerLaufendGanz) }
     var auswahlGanz by remember { mutableStateOf(einst.buzzerAuswahlGanz) }
     var pausenModus by remember { mutableIntStateOf(einst.buzzerPausenModus) }
@@ -278,17 +279,54 @@ fun BuzzerKarte(einst: Einstellungen) {
         text = {
             Text(
                 if (status.wlan == 2 && status.ip.isNotEmpty())
-                    "Der Buzzer startet für 10 Minuten den Update-Modus und blinkt blau. Öffne im selben " +
-                        "WLAN http://${status.ip} (steht auch am Display) und lade die Datei " +
-                        "zeitbuzzer-firmware-update.bin aus dem GitHub-Release hoch."
+                    "Der Buzzer startet für 10 Minuten den Update-Modus und blinkt blau. Nach „Starten“ " +
+                        "öffnet sich gleich der Browser mit http://${status.ip} – dort die Datei " +
+                        "zeitbuzzer-firmware-update.bin aus dem GitHub-Release hochladen."
                 else
                     "Der Buzzer öffnet für 10 Minuten das WLAN „Zeitbuzzer-Update“ (Passwort: zeitbuzzer) " +
-                        "und blinkt blau. Verbinde dich damit, öffne http://192.168.4.1 und lade die Datei " +
-                        "zeitbuzzer-firmware-update.bin aus dem GitHub-Release hoch."
+                        "und blinkt blau. Nach „Starten“ verbindest du dich damit, dann öffnet die App " +
+                        "http://192.168.4.1 – dort die Datei zeitbuzzer-firmware-update.bin hochladen."
             )
         },
-        confirmButton = { TextButton({ Buzzer.befehl(Buzzer.CMD_UPDATE); update = false }) { Text("Starten") } },
+        confirmButton = {
+            TextButton({
+                val ip = status.ip.takeIf { status.wlan == 2 && it.isNotEmpty() }
+                Buzzer.befehl(Buzzer.CMD_UPDATE)
+                update = false
+                if (ip != null) {
+                    // kurz warten, bis die Update-Seite am Buzzer läuft
+                    android.os.Handler(android.os.Looper.getMainLooper())
+                        .postDelayed({ browserOeffnen(ctx, "http://$ip/") }, 3000)
+                } else {
+                    updateAp = true
+                }
+            }) { Text("Starten") }
+        },
         dismissButton = { TextButton({ update = false }) { Text("Abbrechen") } },
+    )
+
+    if (updateAp) AlertDialog(
+        onDismissRequest = { updateAp = false },
+        title = { Text("Mit dem Buzzer verbinden") },
+        text = {
+            Text(
+                "1. Verbinde das Handy mit dem WLAN „Zeitbuzzer-Update“ (Passwort: zeitbuzzer). " +
+                    "Fragt Android, ob du ohne Internet verbunden bleiben willst: Ja.\n\n" +
+                    "2. Dann „Im Browser öffnen“. Lädt die Seite nicht, schalte kurz die mobilen Daten aus."
+            )
+        },
+        confirmButton = {
+            TextButton({ browserOeffnen(ctx, "http://192.168.4.1/"); updateAp = false }) { Text("Im Browser öffnen") }
+        },
+        dismissButton = {
+            TextButton({
+                try {
+                    ctx.startActivity(android.content.Intent(android.provider.Settings.Panel.ACTION_WIFI))
+                } catch (_: Exception) {
+                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
+                }
+            }) { Text("WLAN wählen") }
+        },
     )
 
     wlanDialog?.let { name ->
@@ -347,4 +385,16 @@ private fun WlanDialog(name: String?, schliessen: () -> Unit, speichern: (String
         },
         dismissButton = { TextButton(schliessen) { Text("Abbrechen") } },
     )
+}
+
+/** Update-Seite des Buzzers im Browser öffnen. */
+private fun browserOeffnen(ctx: android.content.Context, url: String) {
+    try {
+        ctx.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (_: Exception) {
+        android.widget.Toast.makeText(ctx, "Kein Browser gefunden – öffne $url von Hand", android.widget.Toast.LENGTH_LONG).show()
+    }
 }
