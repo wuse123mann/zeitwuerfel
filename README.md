@@ -93,9 +93,9 @@ Beim Elko kommt Plus an 5V, die Seite mit dem Streifen an GND.
 
 Die Firmware sendet das Datensignal mit voller Treiberstärke und kurzen „0“-Bits, damit der Ring
 die 3,3 V vom ESP32 sicher liest. Sind die Farben trotzdem weißlich oder flackern sie, ist das
-Signal für 5 V noch zu knapp. Dann
-eine Diode 1N5817 in die 5V-Leitung zum Ring setzen (Strich zum Ring), damit sinkt die
-Ring-Spannung etwas und das Signal reicht.
+Signal für 5 V noch zu knapp. Dann eine Diode 1N4001–1N4007 in die 5V-Leitung zum Ring setzen
+(Strich zum Ring, der Elko bleibt auf der Ring-Seite): Der Ring bekommt dann rund 4,2 V und liest
+3,3 V sicher.
 
 ## Gehäuse drucken
 
