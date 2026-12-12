@@ -38,7 +38,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.6.1"
+#define FW_VERSION "1.6.2"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -419,10 +419,16 @@ static void setzen(int pos, const uint8_t* c, int level) {  // level 0..255
   int mx = max(lin[0], max(lin[1], lin[2])), mn = min(lin[0], min(lin[1], lin[2]));
   bool bunt = cmx > 0 && (cmx - cmn) * 100 / cmx >= 25;   // Grautöne bleiben grau
   int abzug = bunt && mx > mn ? mn * saettigung / 100 : 0;
-  for (int k = 0; k < 3; k++) {
-    int v = abzug > 0 ? (lin[k] - abzug) * mx / (mx - abzug) : lin[k];
-    p[k] = constrain(v, 0, 255) * l / 255;
+  int v[3];
+  for (int k = 0; k < 3; k++) v[k] = constrain(abzug > 0 ? (lin[k] - abzug) * mx / (mx - abzug) : lin[k], 0, 255);
+  // Violett-Ausgleich: Das LED-Blau ist viel tiefer als Bildschirm-Blau, ein Violett mit wenig
+  // Rot wirkt am Ring blau. Auf der violetten Seite (Blau vorne, Rot vor Grün) bekommt Rot mehr
+  // Anteil; reines Blau (kein Rot) und Lila/Magenta (Rot ab 40 % von Blau) bleiben unverändert.
+  if (bunt && v[2] > 0 && v[2] >= v[0] && v[0] > v[1]) {
+    float t = (float)(v[0] - v[1]) / (v[2] - v[1]);
+    if (t < 0.4f) v[0] = v[1] + (int)(0.4f * powf(t / 0.4f, 0.3f) * (v[2] - v[1]) + 0.5f);
   }
+  for (int k = 0; k < 3; k++) p[k] = v[k] * l / 255;
 }
 
 // Die 24 LEDs werden gleichmäßig auf die Projekte verteilt (bei 6: je 4, bei 12: je 2)
