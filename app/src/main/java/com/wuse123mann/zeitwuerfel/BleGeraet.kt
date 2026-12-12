@@ -163,10 +163,40 @@ abstract class BleGeraet(
         einst = Einstellungen(ctx)
         if (aktiv) return
         aktiv = true
+        ctx.registerReceiver(
+            btZustand,
+            android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED),
+            Context.RECEIVER_NOT_EXPORTED,
+        )
         suchen()
     }
 
+    /**
+     * Bluetooth am Handy aus- oder eingeschaltet. Beim Ausschalten meldet Android das Trennen der
+     * Verbindung nicht immer – ohne das hier bliebe der Status „verbunden“ hängen.
+     */
+    private val btZustand = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: android.content.Intent) {
+            when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
+                android.bluetooth.BluetoothAdapter.STATE_TURNING_OFF,
+                android.bluetooth.BluetoothAdapter.STATE_OFF -> handler.post {
+                    scannt = false
+                    try { gatt?.close() } catch (_: Exception) {}
+                    gatt = null
+                    schlange.clear(); beschaeftigt = false
+                    if (aktiv) _status.value = _status.value.copy(zustand = Zustand.SUCHE)
+                    nachBluetoothAus()
+                }
+                android.bluetooth.BluetoothAdapter.STATE_ON -> handler.post { if (aktiv) suchen() }
+            }
+        }
+    }
+
+    /** Für Unterklassen: Bluetooth ist weg (z. B. sofort über WLAN weitermachen). */
+    protected open fun nachBluetoothAus() {}
+
     fun stopp() {
+        if (aktiv) try { ctx.unregisterReceiver(btZustand) } catch (_: Exception) {}
         aktiv = false
         scanStopp()
         gatt?.disconnect()
@@ -248,6 +278,7 @@ abstract class BleGeraet(
                     if (gatt == g) gatt = null
                     schlange.clear(); beschaeftigt = false
                     _status.value = _status.value.copy(zustand = if (aktiv) Zustand.SUCHE else Zustand.AUS)
+                    nachBluetoothAus()
                     handler.postDelayed({ suchen() }, 2_000)
                 }
             }

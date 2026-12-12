@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 fun BuzzerKarte(einst: Einstellungen) {
     val ctx = LocalContext.current
     val status by Buzzer.status.collectAsState()
+    val wlanInfo by BuzzerWlan.info.collectAsState()
     val verbunden = status.erreichbar
     var satt by remember { mutableFloatStateOf(einst.buzzerSaettigung.toFloat()) }
     var hell by remember { mutableFloatStateOf(einst.buzzerHelligkeit.toFloat()) }
@@ -75,6 +76,14 @@ fun BuzzerKarte(einst: Einstellungen) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Zeitbuzzer", style = MaterialTheme.typography.titleLarge)
             Text(status.verbindungText())
+            if (status.zustand != Zustand.VERBUNDEN && !status.ueberWlan && wlanInfo.meldung.isNotEmpty()) {
+                Text(
+                    "WLAN: ${wlanInfo.meldung}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton({ BuzzerWlan.jetztVersuchen() }) { Text("Über WLAN verbinden") }
+            }
             if (status.zustand == Zustand.AUS) {
                 Button({ BuzzerService.starten(ctx) }) { Text("Verbindung starten") }
             }
