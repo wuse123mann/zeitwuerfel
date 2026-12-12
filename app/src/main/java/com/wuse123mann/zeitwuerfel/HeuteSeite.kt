@@ -147,18 +147,26 @@ fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
                     Text("Heute gearbeitet", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Text(dauerText(gesamt), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-                val ziel = einst.tagesziel * 3600
+                val ziel = if (arbeitstag(heute)) einst.zielMinuten * 60L else 0L
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(
-                    progress = { (gesamt / ziel).coerceIn(0f, 1f) },
+                    progress = { if (ziel > 0) (gesamt.toFloat() / ziel).coerceIn(0f, 1f) else 1f },
                     modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
                 )
-                Text(
-                    "Ziel ${dauerText(ziel.toLong())}" +
-                        if (gesamt < ziel) " · noch ${dauerText((ziel - gesamt).toLong())}" else " · erreicht ✓",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (ziel > 0) {
+                        ZielZeile("Soll", dauerText(ziel))
+                        ZielZeile("Erreicht", "${(gesamt * 100 / ziel)} %")
+                        if (gesamt < ziel) {
+                            ZielZeile("Noch offen", dauerText(ziel - gesamt))
+                            if (laeuft) ZielZeile("Soll erreicht um", uhrzeit(jetzt + ziel - gesamt) + " Uhr")
+                        } else {
+                            ZielZeile("Mehr als Soll", saldoText(gesamt - ziel), MaterialTheme.colorScheme.primary)
+                        }
+                    } else {
+                        ZielZeile("Soll", "kein Arbeitstag – alles zählt als Plus")
+                    }
+                }
                 if (abschnitte.isNotEmpty()) {
                     Spacer(Modifier.height(16.dp))
                     Zeitleiste(abschnitte, von)
@@ -178,5 +186,13 @@ fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ZielZeile(was: String, wert: String, farbe: Color = Color.Unspecified) {
+    Row {
+        Text(was, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(wert, style = MaterialTheme.typography.bodyMedium, color = farbe, fontWeight = FontWeight.Medium)
     }
 }

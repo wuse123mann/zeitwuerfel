@@ -123,6 +123,26 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
                             Text("Woche gesamt", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                             Text(dauerText(gesamt), fontWeight = FontWeight.Bold)
                         }
+                        // Soll Mo–Fr; Saldo nur über Tage bis heute (die Zukunft ist noch offen)
+                        val tagSoll = einst.zielMinuten * 60L
+                        val heuteT = LocalDate.now()
+                        val bisHeute = (0..6).map { montag.plusDays(it.toLong()) }.filter { !it.isAfter(heuteT) }
+                        val sollBisHeute = bisHeute.count { arbeitstag(it) } * tagSoll
+                        val istBisHeute = bisHeute.sumOf { t ->
+                            val (a, b) = tagesgrenzen(t)
+                            abschnitte.sumOf { (minOf(it.ende, b) - maxOf(it.start, a)).coerceAtLeast(0) }
+                        }
+                        Row {
+                            Text("Soll (Mo–Fr à ${dauerText(tagSoll)})", Modifier.weight(1f))
+                            Text(dauerText(5 * tagSoll))
+                        }
+                        if (bisHeute.isNotEmpty()) Row {
+                            Text(if (bisHeute.size == 7) "Saldo Woche" else "Saldo bis heute", Modifier.weight(1f))
+                            Text(
+                                saldoText(istBisHeute - sollBisHeute), fontWeight = FontWeight.Bold,
+                                color = if (istBisHeute >= sollBisHeute) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            )
+                        }
                         Spacer(Modifier.height(8.dp))
                         val proTag = (0..6).map { d ->
                             val t = montag.plusDays(d.toLong())
@@ -143,6 +163,13 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
                                     )
                                 }
                                 Text(dauerText(s), Modifier.width(72.dp).padding(start = 8.dp))
+                                val diff = s - if (arbeitstag(t)) tagSoll else 0L
+                                Text(
+                                    if (t.isAfter(heuteT) || (diff == 0L && !arbeitstag(t))) "" else saldoText(diff),
+                                    Modifier.width(72.dp).padding(start = 4.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (diff >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                )
                             }
                         }
                     }

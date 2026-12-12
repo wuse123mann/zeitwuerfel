@@ -136,9 +136,12 @@ class Einstellungen(context: Context) {
         get() = p.getInt("effektMin", 60)
         set(v) = p.edit().putInt("effektMin", v).apply()
 
-    var tagesziel: Float
-        get() = p.getFloat("ziel", 7.7f)
-        set(v) = p.edit().putFloat("ziel", v).apply()
+    /** Soll-Arbeitszeit pro Arbeitstag (Mo–Fr) in Minuten. */
+    var zielMinuten: Int
+        get() = p.getInt("zielMin", -1).takeIf { it > 0 } ?: Math.round(p.getFloat("ziel", 7.7f) * 60)
+        set(v) = p.edit().putInt("zielMin", v).apply()
+
+    val tagesziel: Float get() = zielMinuten / 60f
 
     /** Letzte bekannte IP des Buzzers im WLAN (kommt per Bluetooth oder über die Suche im Netz). */
     var buzzerIp: String?
@@ -313,6 +316,12 @@ fun tagesgrenzen(tag: LocalDate): Pair<Long, Long> {
     val zone = ZoneId.systemDefault()
     return tag.atStartOfDay(zone).toEpochSecond() to tag.plusDays(1).atStartOfDay(zone).toEpochSecond()
 }
+
+/** Plus/Minus gegenüber dem Soll, z. B. „+0:12 h“ oder „−1:05 h“. */
+fun saldoText(sekunden: Long): String = (if (sekunden < 0) "−" else "+") + dauerText(kotlin.math.abs(sekunden))
+
+/** Ist das ein Arbeitstag mit Soll (Mo–Fr)? */
+fun arbeitstag(t: java.time.LocalDate) = t.dayOfWeek.value <= 5
 
 fun dauerText(sekunden: Long): String {
     val m = sekunden / 60

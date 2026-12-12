@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
 fun ProjekteSeite(einst: Einstellungen) {
     val seiten = remember { mutableStateListOf(*einst.seiten().toTypedArray()) }
     var pause by remember { mutableIntStateOf(einst.pauseSeite) }
-    var ziel by remember { mutableFloatStateOf(einst.tagesziel) }
+    var zielMin by remember { mutableIntStateOf(einst.zielMinuten) }
     val scope = rememberCoroutineScope()
     val buzzer by Buzzer.status.collectAsState()
     var loeschen by remember { mutableStateOf<Int?>(null) }
@@ -145,13 +145,22 @@ fun ProjekteSeite(einst: Einstellungen) {
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("Tagesziel: ${dauerText((ziel * 3600).toLong())}", style = MaterialTheme.typography.titleMedium)
-                Slider(
-                    value = ziel,
-                    onValueChange = { ziel = (it * 4).toInt() / 4f },
-                    onValueChangeFinished = { einst.tagesziel = ziel },
-                    valueRange = 1f..12f,
+                Text("Soll-Arbeitszeit pro Tag: ${dauerText(zielMin * 60L)}", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Mo–Fr, Wochensoll ${dauerText(zielMin * 5 * 60L)}. Schieben in 5-Minuten-Schritten, − und + ändern um eine Minute.",
+                    style = MaterialTheme.typography.bodySmall,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ zielMin = (zielMin - 1).coerceAtLeast(30); einst.zielMinuten = zielMin }) { Text("−", style = MaterialTheme.typography.titleLarge) }
+                    Slider(
+                        value = zielMin.toFloat(),
+                        onValueChange = { zielMin = Math.round(it / 5f) * 5 },
+                        onValueChangeFinished = { einst.zielMinuten = zielMin },
+                        valueRange = 30f..720f,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton({ zielMin = (zielMin + 1).coerceAtMost(720); einst.zielMinuten = zielMin }) { Text("+", style = MaterialTheme.typography.titleLarge) }
+                }
             }
         }
 

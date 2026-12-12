@@ -38,7 +38,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.6.0"
+#define FW_VERSION "1.6.1"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -411,11 +411,17 @@ static int ledIndex(int i) {  // logische Position 0..23 im Uhrzeigersinn → LE
 static void setzen(int pos, const uint8_t* c, int level) {  // level 0..255
   uint8_t* p = px[ledIndex(pos)];
   int l = level * brightness / 255;
-  int mx = max(c[0], max(c[1], c[2])), mn = min(c[0], min(c[1], c[2]));
-  int abzug = (mx > 0 && (mx - mn) * 100 / mx >= 25) ? mn * saettigung / 100 : 0;
+  // Erst in Lichtstärke umrechnen (Gamma), dann den Weißanteil abziehen. Andersherum gingen
+  // kleine Nebenanteile verloren (Violett wurde fast reines Blau, Blau zu dunkel).
+  int lin[3];
+  for (int k = 0; k < 3; k++) lin[k] = Adafruit_NeoPixel::gamma8(c[k]);
+  int cmx = max(c[0], max(c[1], c[2])), cmn = min(c[0], min(c[1], c[2]));
+  int mx = max(lin[0], max(lin[1], lin[2])), mn = min(lin[0], min(lin[1], lin[2]));
+  bool bunt = cmx > 0 && (cmx - cmn) * 100 / cmx >= 25;   // Grautöne bleiben grau
+  int abzug = bunt && mx > mn ? mn * saettigung / 100 : 0;
   for (int k = 0; k < 3; k++) {
-    int v = abzug > 0 ? (c[k] - abzug) * mx / (mx - abzug) : c[k];
-    p[k] = Adafruit_NeoPixel::gamma8(constrain(v, 0, 255)) * l / 255;
+    int v = abzug > 0 ? (lin[k] - abzug) * mx / (mx - abzug) : lin[k];
+    p[k] = constrain(v, 0, 255) * l / 255;
   }
 }
 
