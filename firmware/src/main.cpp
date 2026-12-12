@@ -156,6 +156,8 @@ static void updateStateChar(bool notify);
 static void wlanListeMelden();
 static void apiStarten();
 static char token[33] = "";          // Zugang über WLAN (setzt die App per Bluetooth)
+static WebServer api(80);            // WLAN-Schnittstelle (siehe unten)
+static bool apiLaeuft = false;
 
 static void wlanSpeichern() {
   prefs.putUChar("wn", wlanAnzahl);
@@ -905,8 +907,6 @@ static void runUpdateMode() {
 // GET  /api/sync    → Zustand, WLAN und alle noch nicht bestätigten Ereignisse (JSON)
 // POST /api/befehl  → Befehl wie über Bluetooth, als Hex-Text (z. B. "0b02ff")
 // Beides nur mit Kopfzeile X-Token (kommt per Bluetooth von der App, Befehl 14).
-static WebServer api(80);
-static bool apiLaeuft = false;
 
 static String jsonText(const char* t) {
   String o = "\"";
