@@ -32,6 +32,7 @@ object Buzzer : BleGeraet(
     const val CMD_EFFEKTE = 0x12
     const val CMD_RINGMODUS = 0x13
     const val CMD_TOKEN = 0x14
+    const val CMD_SAETTIGUNG = 0x15
     const val MAX_WLANS = 5
     private val chWlans = UUID.fromString("7a3e1006-2f5d-4c1b-9b0e-5a7c3e9d0001")
     private const val MAX_NAME = 32
@@ -173,6 +174,7 @@ object Buzzer : BleGeraet(
         ringModusSenden()
         befehl(CMD_PAUSE_FACE, einst.pauseSeite)
         befehl(CMD_LIGHT, einst.buzzerHelligkeit)
+        befehl(CMD_SAETTIGUNG, einst.buzzerSaettigung.coerceIn(0, 100))
         namenSenden()
     }
 

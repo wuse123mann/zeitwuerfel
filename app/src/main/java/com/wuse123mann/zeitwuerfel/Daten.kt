@@ -106,6 +106,11 @@ class Einstellungen(context: Context) {
         get() = p.getInt("pause", 5).coerceIn(0, anzahl - 1)
         set(v) = p.edit().putInt("pause", v).apply()
 
+    /** Farbsättigung am Ring in % (100 = Weißanteil ganz abziehen, satte Farben). */
+    var buzzerSaettigung: Int
+        get() = p.getInt("saettigung", 100)
+        set(v) = p.edit().putInt("saettigung", v).apply()
+
     /** Laufendes Projekt: ganzer Ring (true) oder nur sein Abschnitt. */
     var buzzerLaufendGanz: Boolean
         get() = p.getBoolean("laufendGanz", true)

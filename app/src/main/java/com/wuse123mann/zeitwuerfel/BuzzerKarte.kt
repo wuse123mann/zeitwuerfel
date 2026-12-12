@@ -57,6 +57,7 @@ fun BuzzerKarte(einst: Einstellungen) {
     val ctx = LocalContext.current
     val status by Buzzer.status.collectAsState()
     val verbunden = status.erreichbar
+    var satt by remember { mutableFloatStateOf(einst.buzzerSaettigung.toFloat()) }
     var hell by remember { mutableFloatStateOf(einst.buzzerHelligkeit.toFloat()) }
     var start by remember { mutableFloatStateOf(einst.buzzerStartLed.toFloat()) }
     var ringUm by remember { mutableStateOf(einst.buzzerRingUmgekehrt) }
@@ -95,6 +96,19 @@ fun BuzzerKarte(einst: Einstellungen) {
             Slider(
                 value = hell, onValueChange = { hell = it }, valueRange = 10f..255f,
                 onValueChangeFinished = { einst.buzzerHelligkeit = hell.toInt(); Buzzer.einstellungenSenden() },
+            )
+            Text("Farbsättigung am Ring: ${satt.toInt()} %", style = MaterialTheme.typography.titleMedium)
+            Slider(
+                value = satt, onValueChange = { satt = it }, valueRange = 0f..100f,
+                onValueChangeFinished = {
+                    einst.buzzerSaettigung = satt.toInt()
+                    Buzzer.befehl(Buzzer.CMD_SAETTIGUNG, satt.toInt())
+                },
+            )
+            Text(
+                "100 % = reine, satte Farben (Rot wirklich rot). Weniger = näher an den Farben in der App.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             HorizontalDivider()

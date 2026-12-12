@@ -36,7 +36,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.5.2"
+#define FW_VERSION "1.5.3"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -79,6 +79,7 @@ enum : uint8_t {
   CMD_WLAN_WEG   = 0x10,  // u8 Länge, SSID: dieses WLAN vergessen
   CMD_PROJEKTE   = 0x11,  // u8 Anzahl (2–12), dann je Projekt r,g,b
   CMD_TOKEN      = 0x14,  // u8 Länge, Token (max. 32) für den Zugriff über WLAN
+  CMD_SAETTIGUNG = 0x15,  // u8 0–100 %: Weißanteil der Farben am Ring abziehen
   CMD_RINGMODUS  = 0x13,  // u8 laufendes Projekt ganzer Ring (1) / nur Abschnitt (0), u8 Auswahl ganzer Ring (1) / alle Abschnitte (0)
   CMD_EFFEKTE    = 0x12,  // u8 Modus (0 aus, 1 Farbe, 2 Effekte), u16 Minuten bis aus (0 = immer), r, g, b
 };
@@ -107,6 +108,7 @@ enum : uint8_t { PAUSE_AUS = 0, PAUSE_FARBE = 1, PAUSE_EFFEKTE = 2 };
 static uint8_t pausenModus = PAUSE_EFFEKTE;
 static uint8_t pausenFarbe[3] = {74, 124, 240};
 static uint16_t effekteMinuten = 60;   // nach so vielen Minuten Stopp aus, 0 = immer
+static uint8_t saettigung = 100;       // % Weißanteil, der von den Farben abgezogen wird
 static bool laufendGanz = true;        // laufendes Projekt: ganzer Ring statt nur seines Abschnitts
 static bool auswahlGanz = false;       // beim Drehen: ganzer Ring in der Farbe des gewählten Projekts
 static uint8_t brightness = 120;
@@ -300,6 +302,7 @@ static void loadAll() {
   if (prefs.isKey("pfar")) prefs.getBytes("pfar", pausenFarbe, 3);
   effekteMinuten = prefs.getUShort("effmin", 60);
   laufendGanz = prefs.getBool("lganz", true);
+  saettigung = min((int)prefs.getUChar("satt", 100), 100);
   strlcpy(token, prefs.getString("tok", "").c_str(), sizeof(token));
   auswahlGanz = prefs.getBool("aganz", false);
   if (aktuell >= numProj) aktuell = KEINS;
@@ -373,10 +376,18 @@ static int ledIndex(int i) {  // logische Position 0..23 im Uhrzeigersinn → LE
 // Farben aus der App sind Bildschirmfarben (sRGB). LEDs sind linear: Ohne Gamma-Korrektur wirken
 // kleine Anteile viel zu hell, Rot (230,70,70) wird rosa-weiß. gamma8 (Gamma 2,6) macht daraus
 // (196,5,5) – kräftig rot. Helligkeit und Animationen bleiben linear.
+// Dazu wird der Weißanteil (der kleinste der drei Werte) abgezogen und die Farbe wieder auf ihre
+// Helligkeit hochgerechnet: Rot (230,70,70) → (230,0,0), Grün (60,200,90) → (0,200,43).
+// Fast graue Farben (z. B. das Stopp-Feld) bleiben, wie sie sind.
 static void setzen(int pos, const uint8_t* c, int level) {  // level 0..255
   uint8_t* p = px[ledIndex(pos)];
   int l = level * brightness / 255;
-  for (int k = 0; k < 3; k++) p[k] = Adafruit_NeoPixel::gamma8(c[k]) * l / 255;
+  int mx = max(c[0], max(c[1], c[2])), mn = min(c[0], min(c[1], c[2]));
+  int abzug = (mx > 0 && (mx - mn) * 100 / mx >= 25) ? mn * saettigung / 100 : 0;
+  for (int k = 0; k < 3; k++) {
+    int v = abzug > 0 ? (c[k] - abzug) * mx / (mx - abzug) : c[k];
+    p[k] = Adafruit_NeoPixel::gamma8(constrain(v, 0, 255)) * l / 255;
+  }
 }
 
 // Die 24 LEDs werden gleichmäßig auf die Projekte verteilt (bei 6: je 4, bei 12: je 2)
@@ -1101,6 +1112,11 @@ static void handleCmd(const Cmd& c) {
       }
       break;
     }
+    case CMD_SAETTIGUNG:
+      if (c.len < 2) break;
+      saettigung = min((int)d[0], 100);
+      prefs.putUChar("satt", saettigung);
+      break;
     case CMD_RINGMODUS:
       if (c.len < 3) break;
       laufendGanz = d[0] != 0;
