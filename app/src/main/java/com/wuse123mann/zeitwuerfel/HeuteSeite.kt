@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
+
+/** Name des Eintrags „Aufzeichnung beendet“ (eine Pause, bei der auch keine Pausenuhr läuft). */
+const val BEENDET = "Beendet"
+
+fun Ereignis.istBeendet() = pause && projekt == BEENDET
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -56,6 +62,7 @@ fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
     ) {
         // ---------------------------------------------- laufendes Projekt
         val laeuft = letztes != null && !letztes.pause
+        val beendet = letztes != null && letztes.istBeendet()
         val farbe = if (laeuft) Color(letztes!!.farbe) else MaterialTheme.colorScheme.surfaceVariant
         val schrift = if (laeuft) textAuf(letztes!!.farbe) else MaterialTheme.colorScheme.onSurfaceVariant
         Column(
@@ -65,20 +72,23 @@ fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
                 when {
                     letztes == null -> "Noch keine Zeiten"
                     laeuft -> letztes.projekt
+                    beendet -> "Aufzeichnung beendet"
                     else -> "Gestoppt"
                 },
                 color = schrift, fontSize = 28.sp, fontWeight = FontWeight.Bold,
             )
-            if (laeuft) {
+            if (letztes != null && !beendet) {
                 Text(
-                    stoppuhr(jetzt - letztes!!.zeit),
+                    stoppuhr(jetzt - letztes.zeit),
                     color = schrift, fontSize = 48.sp, fontWeight = FontWeight.Light,
                 )
-                Text("seit ${uhrzeit(letztes.zeit)}", color = schrift.copy(alpha = 0.8f))
-            } else if (letztes != null) {
-                // gestoppt: keine laufende Uhr – es wird nichts erfasst
                 Text(
-                    "seit ${uhrzeit(letztes.zeit)} · es läuft keine Zeit",
+                    "seit ${uhrzeit(letztes.zeit)}" + if (laeuft) "" else " · Pause",
+                    color = schrift.copy(alpha = 0.8f),
+                )
+            } else if (beendet) {
+                Text(
+                    "seit ${uhrzeit(letztes!!.zeit)} · es läuft keine Uhr, bis du wieder startest",
                     color = schrift.copy(alpha = 0.8f),
                 )
             } else {
@@ -88,18 +98,24 @@ fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
 
         // ---------------------------------------------- Starten/Stoppen in der App
         // Wirkt sofort in der App; der Buzzer übernimmt den Stand, sobald er erreichbar ist.
-        fun umschalten(seite: Int) {
+        fun umschalten(seite: Int, alsBeendet: Boolean = false) {
             val (name, f, pause) = projektVon(einst, seite)
             val zeit = maxOf(System.currentTimeMillis() / 1000, (letztes?.zeit ?: 0) + 1)
-            db.einfuegen(zeit, seite, name, f, pause)
+            db.einfuegen(zeit, seite, if (alsBeendet) BEENDET else name, f, pause)
             Buzzer.aktuellSenden()
         }
-        if (laeuft) {
-            Button(
-                { umschalten(einst.pauseSeite) },
-                Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-            ) { Text("Stoppen") }
+        if (!beendet && letztes != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (laeuft) Button(
+                    { umschalten(einst.pauseSeite) },
+                    Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Stoppen (Pause)") }
+                OutlinedButton(
+                    { umschalten(einst.pauseSeite, alsBeendet = true) },
+                    Modifier.weight(1f),
+                ) { Text("Beenden") }
+            }
         }
         val seiten = einst.seiten()
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
