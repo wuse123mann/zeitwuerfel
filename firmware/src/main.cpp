@@ -33,14 +33,16 @@
 #include <ESPmDNS.h>
 #include <Update.h>
 #include <sys/time.h>
+#include "driver/rmt.h"
+#include "driver/gpio.h"
 
-#define FW_VERSION "1.5.0"
+#define FW_VERSION "1.5.1"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
 static const int PIN_ENC_B    = 4;
 static const int PIN_TASTER   = 5;   // gegen GND, interner Pull-up
-static const int PIN_LED_DATA = 10;  // über 330 Ω an DIN des Rings
+static const int PIN_LED_DATA = 1;   // über 100–330 Ω an DIN des Rings (bis 1.5.0: GPIO10)
 static const int PIN_SDA      = 6;   // OLED
 static const int PIN_SCL      = 7;
 
@@ -119,7 +121,6 @@ static const int MAX_NAME = 32;
 static char namen[MAX_PROJ][MAX_NAME + 1];
 
 Preferences prefs;
-Adafruit_NeoPixel ring(NUM_LEDS, PIN_LED_DATA, NEO_GRB + NEO_KHZ800);
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE, PIN_SCL, PIN_SDA);
 
 NimBLECharacteristic* chState = nullptr;
@@ -394,6 +395,45 @@ static void laufendSetzen(int proj, const uint8_t* c, int level) {
   else for (int i = 0; i < NUM_LEDS; i++) if (projVonLed(i) == proj) setzen(i, c, level);
 }
 
+// ---------------------------------------------------------------- Ring-Ausgabe (eigener RMT-Treiber)
+// Statt der Bibliothek: Der Datenpin treibt mit voller Stärke (steilere Flanken), und die „0“-Bits
+// sind mit 300 ns kürzer als üblich (400 ns). Beides hilft, wenn der Ring mit 5 V läuft und die
+// 3,3 V vom ESP32 nur knapp als „an“ erkennt – sonst liest er Nullen als Einsen, und alle Farben
+// werden weißlich. Takt 40 MHz = 25 ns pro Schritt; alles innerhalb der WS2812B-Toleranz.
+static const rmt_channel_t LED_KANAL = RMT_CHANNEL_0;
+static const uint16_t T0H = 12, T0L = 36;   //  300 ns an,  900 ns aus
+static const uint16_t T1H = 32, T1L = 18;   //  800 ns an,  450 ns aus
+static rmt_item32_t ledBits[NUM_LEDS * 24];
+
+static void ledsStarten() {
+  rmt_config_t cfg = RMT_DEFAULT_CONFIG_TX((gpio_num_t)PIN_LED_DATA, LED_KANAL);
+  cfg.clk_div = 2;            // 80 MHz / 2 = 40 MHz
+  cfg.mem_block_num = 2;
+  cfg.tx_config.idle_output_en = true;
+  cfg.tx_config.idle_level = RMT_IDLE_LEVEL_LOW;
+  rmt_config(&cfg);
+  rmt_driver_install(LED_KANAL, 0, 0);
+  gpio_set_drive_capability((gpio_num_t)PIN_LED_DATA, GPIO_DRIVE_CAP_3);
+}
+
+static void ledsSenden() {
+  int k = 0;
+  for (int i = 0; i < NUM_LEDS; i++) {
+    const uint8_t grb[3] = {px[i][1], px[i][0], px[i][2]};   // WS2812B: Grün, Rot, Blau
+    for (int b = 0; b < 3; b++) {
+      for (int bit = 7; bit >= 0; bit--) {
+        bool eins = grb[b] & (1 << bit);
+        ledBits[k].level0 = 1;
+        ledBits[k].duration0 = eins ? T1H : T0H;
+        ledBits[k].level1 = 0;
+        ledBits[k].duration1 = eins ? T1L : T0L;
+        k++;
+      }
+    }
+  }
+  rmt_write_items(LED_KANAL, ledBits, k, true);
+}
+
 static void ausgeben() {
   uint32_t summe = 0;
   for (int i = 0; i < NUM_LEDS; i++) summe += px[i][0] + px[i][1] + px[i][2];
@@ -403,8 +443,7 @@ static void ausgeben() {
   }
   if (memcmp(px, pxAlt, sizeof(px)) == 0) return;
   memcpy(pxAlt, px, sizeof(px));
-  for (int i = 0; i < NUM_LEDS; i++) ring.setPixelColor(i, ring.Color(px[i][0], px[i][1], px[i][2]));
-  ring.show();
+  ledsSenden();
 }
 
 // ---------------------------------------------------------------- Anzeige-Zustand
@@ -1273,10 +1312,10 @@ void setup() {
   cmdQueue = xQueueCreate(16, sizeof(Cmd));
   loadAll();
 
-  ring.begin();
-  ring.clear();
-  ring.show();
+  memset(px, 0, sizeof(px));
   memset(pxAlt, 0, sizeof(pxAlt));
+  ledsStarten();
+  ledsSenden();
 
   oled.setBusClock(400000);
   oledDa = oled.begin();

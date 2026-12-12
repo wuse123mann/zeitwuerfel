@@ -7,7 +7,7 @@
   <text x="140" y="70" text-anchor="middle" font-weight="bold" fill="#3C3489">ESP32-C3 SuperMini</text>
   <text x="140" y="88" text-anchor="middle" fill="#534AB7" font-size="12">Strom über USB-C (hinten)</text>
   <g fill="#3C3489" text-anchor="end">
-    <text x="230" y="114">5V</text><text x="230" y="154">GND</text><text x="230" y="204">GPIO10</text>
+    <text x="230" y="114">5V</text><text x="230" y="154">GND</text><text x="230" y="204">GPIO1</text>
     <text x="230" y="264">3V3</text><text x="230" y="294">GPIO6</text><text x="230" y="324">GPIO7</text>
     <text x="230" y="384">GPIO3</text><text x="230" y="414">GPIO4</text><text x="230" y="444">GPIO5</text>
   </g>

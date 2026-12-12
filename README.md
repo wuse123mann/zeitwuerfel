@@ -74,7 +74,7 @@ Der Ring ist in der Firmware auf etwa 400 mA begrenzt, jeder USB-Anschluss reich
 |---|---|
 | **5V** | LED-Ring 5V (PWR) und Elko + |
 | **GND** | LED-Ring GND, Elko −, Drehgeber **C** (mittlerer der drei Pins), ein Pin vom Taster |
-| **GPIO10** → 330 Ω | LED-Ring **DIN** (Data In, *nicht* DOUT) |
+| **GPIO1** → 100–330 Ω | LED-Ring **DIN** (Data In, *nicht* DOUT). Bis Firmware 1.5.0 war es GPIO10. |
 | **GPIO3** | Drehgeber **A** (äußerer Pin der Dreierreihe) |
 | **GPIO4** | Drehgeber **B** (anderer äußerer Pin) |
 | **GPIO5** | zweiter Pin vom Taster (die Zweierreihe auf der anderen Seite) |
@@ -91,7 +91,9 @@ vertauscht sind, ist egal: Die Drehrichtung lässt sich in der App umdrehen. Die
 anderen Seite sind der Taster (Reihenfolge egal), die Befestigungsbeine bleiben frei.
 Beim Elko kommt Plus an 5V, die Seite mit dem Streifen an GND.
 
-Flackern die LEDs oder zeigen sie falsche Farben, ist das 3,3-V-Datensignal für 5 V zu knapp. Dann
+Die Firmware sendet das Datensignal mit voller Treiberstärke und kurzen „0“-Bits, damit der Ring
+die 3,3 V vom ESP32 sicher liest. Sind die Farben trotzdem weißlich oder flackern sie, ist das
+Signal für 5 V noch zu knapp. Dann
 eine Diode 1N5817 in die 5V-Leitung zum Ring setzen (Strich zum Ring), damit sinkt die
 Ring-Spannung etwas und das Signal reicht.
 
