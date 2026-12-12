@@ -293,7 +293,7 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
     }
 }
 
-private fun projektVon(einst: Einstellungen, seite: Int): Triple<String, Int, Boolean> {
+internal fun projektVon(einst: Einstellungen, seite: Int): Triple<String, Int, Boolean> {
     val s = einst.seiten().let { it.getOrNull(seite) ?: it.first() }
     val pause = seite == einst.pauseSeite
     return Triple(if (pause) "Pause" else s.name, s.farbe, pause)

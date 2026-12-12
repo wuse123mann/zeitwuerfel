@@ -12,7 +12,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
     val version by db.version.collectAsState()
@@ -72,8 +80,40 @@ fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
             }
         }
 
+        // ---------------------------------------------- Starten/Stoppen in der App
+        // Wirkt sofort in der App; der Buzzer übernimmt den Stand, sobald er erreichbar ist.
+        fun umschalten(seite: Int) {
+            val (name, f, pause) = projektVon(einst, seite)
+            val zeit = maxOf(System.currentTimeMillis() / 1000, (letztes?.zeit ?: 0) + 1)
+            db.einfuegen(zeit, seite, name, f, pause)
+            Buzzer.aktuellSenden()
+        }
+        if (laeuft) {
+            Button(
+                { umschalten(einst.pauseSeite) },
+                Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            ) { Text("Stoppen") }
+        }
+        val seiten = einst.seiten()
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            seiten.forEachIndexed { i, s ->
+                if (i == einst.pauseSeite) return@forEachIndexed
+                val aktiv = laeuft && letztes!!.seite == i
+                FilterChip(
+                    selected = aktiv,
+                    onClick = { if (!aktiv) umschalten(i) },
+                    label = { Text(s.name) },
+                    leadingIcon = {
+                        Spacer(Modifier.size(12.dp).clip(CircleShape).background(Color(s.farbe)))
+                    },
+                )
+            }
+        }
+
         Text(
-            "Buzzer: " + buzzer.verbindungText(),
+            "Buzzer: " + buzzer.verbindungText() +
+                if (!buzzer.erreichbar) " · Starten/Stoppen hier gilt sofort, der Buzzer zieht beim nächsten Verbinden nach" else "",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
