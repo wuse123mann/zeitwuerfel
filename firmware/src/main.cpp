@@ -36,7 +36,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.5.1"
+#define FW_VERSION "1.5.2"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -370,10 +370,13 @@ static int ledIndex(int i) {  // logische Position 0..23 im Uhrzeigersinn → LE
   return ((ledStart + k) % NUM_LEDS + NUM_LEDS) % NUM_LEDS;
 }
 
+// Farben aus der App sind Bildschirmfarben (sRGB). LEDs sind linear: Ohne Gamma-Korrektur wirken
+// kleine Anteile viel zu hell, Rot (230,70,70) wird rosa-weiß. gamma8 (Gamma 2,6) macht daraus
+// (196,5,5) – kräftig rot. Helligkeit und Animationen bleiben linear.
 static void setzen(int pos, const uint8_t* c, int level) {  // level 0..255
   uint8_t* p = px[ledIndex(pos)];
   int l = level * brightness / 255;
-  for (int k = 0; k < 3; k++) p[k] = c[k] * l / 255;
+  for (int k = 0; k < 3; k++) p[k] = Adafruit_NeoPixel::gamma8(c[k]) * l / 255;
 }
 
 // Die 24 LEDs werden gleichmäßig auf die Projekte verteilt (bei 6: je 4, bei 12: je 2)
