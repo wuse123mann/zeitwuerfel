@@ -46,6 +46,10 @@ jobs:
             0x0 $B/bootloader.bin 0x8000 $B/partitions.bin \
             0xe000 $P/framework-arduinoespressif32/tools/partitions/boot_app0.bin 0x10000 $B/firmware.bin
           cp $B/firmware.bin zeitbuzzer-firmware-update.bin
+          # USB-Update ohne Einstellungen zu löschen: ab 0xe000 (Startauswahl + Programm), NVS bleibt
+          python $P/tool-esptoolpy/esptool.py --chip esp32c3 merge_bin --target-offset 0xe000 \
+            -o zeitbuzzer-firmware-usb-update.bin \
+            0xe000 $P/framework-arduinoespressif32/tools/partitions/boot_app0.bin 0x10000 $B/firmware.bin
 
       # ---------------------------------------------------------- Gehäuse
       - name: STL-Dateien erzeugen
@@ -81,6 +85,7 @@ jobs:
             * **Zeitbuzzer-…apk** – App fürs Handy
             * **zeitbuzzer-firmware-komplett.bin** – erstes Flashen per USB (Adresse 0x0)
             * **zeitbuzzer-firmware-update.bin** – Update per WLAN aus der App
+            * **zeitbuzzer-firmware-usb-update.bin** – Update per USB, Einstellungen bleiben (Adresse 0xe000)
             * **zeitbuzzer-gehaeuse-stl.zip** – Druckteile
           files: |
             Zeitbuzzer-*.apk

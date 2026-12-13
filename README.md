@@ -157,6 +157,10 @@ Erstes Mal per USB-C:
 
 Nach dem Einschalten läuft einmal ein Farbkreis um den Ring, das Display zeigt kurz „Zeitbuzzer“.
 
+**Update per USB, ohne Einstellungen zu verlieren** (z. B. wenn das WLAN nicht geht): im selben
+esptool-js `zeitbuzzer-firmware-usb-update.bin` an Adresse **0xe000** flashen. Projekte, Farben,
+WLANs und noch nicht abgeholte Zeiten bleiben erhalten. (`…-komplett.bin` an 0x0 löscht dagegen alles.)
+
 Später geht's ohne Aufschrauben: App → Buzzer → *Firmware-Update per WLAN*. Der Buzzer
 öffnet das WLAN „Zeitbuzzer-Update“ (Passwort `zeitbuzzer`) und blinkt blau. Dann im Browser
 http://192.168.4.1 öffnen und `zeitbuzzer-firmware-update.bin` hochladen.

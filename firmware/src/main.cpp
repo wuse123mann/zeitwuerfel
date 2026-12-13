@@ -38,7 +38,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.6.5"
+#define FW_VERSION "1.6.6"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -239,6 +239,11 @@ static uint8_t wlanFehlschlag = 0;         // 0 keiner, 1 nicht gefunden, 2 Verb
 static uint32_t wlanVerbundenSeit = 0;
 static bool wlanEreignisDa = false;
 
+// Viele ESP32-C3 SuperMini haben eine schlecht angepasste Antenne: Mit voller Sendeleistung
+// (19,5 dBm) verbinden sie kaum und ihr eigenes WLAN ist nicht zu sehen. 8,5 dBm ist der
+// bewährte Wert dagegen (reicht im selben Raum bzw. ein, zwei Räume weiter gut).
+static void sendeleistung() { WiFi.setTxPower(WIFI_POWER_8_5dBm); }
+
 static void wlanStarten() {
   if (!wlanEreignisDa) {
     WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) { wlanGrund = info.wifi_sta_disconnected.reason; },
@@ -255,8 +260,9 @@ static void wlanStarten() {
     wlanSchrittSetzen(W_AUS);
     return;
   }
-  WiFi.mode(WIFI_STA);
   WiFi.setHostname("zeitbuzzer");
+  WiFi.mode(WIFI_STA);
+  sendeleistung();
   configTime(0, 0, "pool.ntp.org", "time.google.com");  // Unix-Zeit (UTC), die App rechnet in Ortszeit um
   wlanZustand = WLAN_VERBINDE;
   wlanSchrittSetzen(W_SCAN_STARTEN);
@@ -373,6 +379,7 @@ static void wlanPruefen() {
       wlanVersuchIndex = beste;
       wlanGrund = 0;
       WiFi.begin(wlanSsid[beste], wlanPw[beste]);
+      sendeleistung();
       wlanSchrittSetzen(W_VERBINDET);
       break;
     }
@@ -1143,6 +1150,7 @@ static void runUpdateMode() {
     WiFi.disconnect(true);
     WiFi.mode(WIFI_AP);
     WiFi.softAP("Zeitbuzzer-Update", "zeitbuzzer");
+    sendeleistung();
     wo = "http://192.168.4.1";
   }
   if (oledDa) {
