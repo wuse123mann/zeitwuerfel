@@ -33,8 +33,10 @@ object Buzzer : BleGeraet(
     const val CMD_RINGMODUS = 0x13
     const val CMD_TOKEN = 0x14
     const val CMD_SAETTIGUNG = 0x15
+    const val CMD_WLAN_NEU = 0x16
     const val MAX_WLANS = 5
     private val chWlans = UUID.fromString("7a3e1006-2f5d-4c1b-9b0e-5a7c3e9d0001")
+    private val chWlanStatus = UUID.fromString("7a3e1007-2f5d-4c1b-9b0e-5a7c3e9d0001")
     private const val MAX_NAME = 32
 
     private const val STOPP = 0xFE
@@ -63,11 +65,13 @@ object Buzzer : BleGeraet(
         benachrichtigungAn(chZustand)
         benachrichtigungAn(chEreignis)
         benachrichtigungAn(chWlans)
+        benachrichtigungAn(chWlanStatus)
         uhrzeitSetzen()
         einstellungenSenden()
         lesen(chInfo)
         lesen(chZustand)
         lesen(chWlans)
+        lesen(chWlanStatus)
         befehl(CMD_DUMP)
         // nachdem die gespeicherten Wechsel da sind, den gemeinsamen Stand schicken
         handler.postDelayed({ aktuellSenden() }, 2_000)
@@ -96,6 +100,7 @@ object Buzzer : BleGeraet(
                 _status.value = s
             }
             chInfo -> _status.value = _status.value.copy(firmware = String(v))
+            chWlanStatus -> _status.value = _status.value.copy(wlanStatus = String(v, Charsets.UTF_8))
             chWlans -> {
                 val zeilen = String(v, Charsets.UTF_8).split('\n')
                 _status.value = _status.value.copy(
@@ -137,6 +142,7 @@ object Buzzer : BleGeraet(
             ip = j.optString("ip", ""),
             wlanAktiv = j.optString("wlanAktiv", ""),
             wlanListe = if (liste == null) emptyList() else (0 until liste.length()).map { liste.getString(it) },
+            wlanStatus = j.optString("wlanStatus", _status.value.wlanStatus),
         )
         val ev = j.optJSONArray("ereignisse")
         var hoechste = 0L

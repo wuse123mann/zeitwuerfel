@@ -37,6 +37,8 @@ data class GeraetStatus(
     val wlanListe: List<String> = emptyList(),
     /** Abgleich gerade über WLAN statt Bluetooth. */
     val ueberWlan: Boolean = false,
+    /** WLAN-Diagnose des Buzzers als Klartext (ab Firmware 1.6.5). */
+    val wlanStatus: String = "",
 )
 
 /** Per Bluetooth oder WLAN erreichbar. */

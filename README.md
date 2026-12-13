@@ -56,6 +56,10 @@ wenn ein WLAN eingerichtet ist, zusätzlich per NTP aus dem Internet.
 Die App bleibt im Hintergrund verbunden (Benachrichtigung „Laufendes Projekt“) und startet nach einem
 Neustart des Handys von selbst.
 
+* **WLAN-Status** (unter **Buzzer**): zeigt, was der Buzzer gerade beim WLAN macht – verbunden mit
+  Signal und IP, oder warum es nicht klappt (nicht gefunden, Passwort falsch?, Signal verloren) und
+  welche gespeicherten WLANs er beim letzten Scan gesehen hat. „WLAN jetzt neu verbinden“ startet
+  sofort einen neuen Versuch.
 * **Bluetooth verwenden** (unter **Buzzer**): Ausgeschaltet sucht die App nie mehr per Bluetooth, auch
   nicht, wenn du Bluetooth am Handy einschaltest, und gleicht nur über WLAN ab. Zum Einrichten eines
   neuen Buzzers oder WLANs wieder einschalten (das WLAN-Passwort und der Schlüssel gehen per Bluetooth).
@@ -197,7 +201,7 @@ Nur mit Kopfzeile `X-Token` (die App schickt den Token einmal per Bluetooth, Bef
 
 | Aufruf | Antwort |
 |---|---|
-| `GET /api/sync` | JSON: `aktuell`, `letztes`, `uhr`, `fw`, `wlan`, `ip`, `wlanAktiv`, `wlanListe`, `ereignisse` (je `[seq, zeit, projekt, art]`) |
+| `GET /api/sync` | JSON: `aktuell`, `letztes`, `uhr`, `fw`, `wlan`, `ip`, `wlanAktiv`, `wlanListe`, `wlanStatus` (Klartext), `ereignisse` (je `[seq, zeit, projekt, art]`) |
 | `POST /api/befehl` | Befehl wie über Bluetooth als Hex-Text, z. B. `03` + seq zum Bestätigen |
 
 ## Bluetooth-Protokoll
@@ -207,7 +211,8 @@ Service `7a3e1001-2f5d-4c1b-9b0e-5a7c3e9d0001`, Gerätename `Zeitbuzzer`
 | Merkmal | UUID-Endung | Inhalt |
 |---|---|---|
 | Zustand | `…1002` read/notify | laufendes Projekt (0–11, 255 = keins), letztes Projekt, Uhr gültig, WLAN (0 aus, 1 verbindet, 2 verbunden, 3 Fehler), IP (4 Byte) |
-| Ereignis | `…1003` notify | seq (u32), Unix-Zeit (u32), Projekt (u8, `FE` = Stopp), Art (u8: 0 Wechsel, 1 Korrektur) |
-| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB (alt, nur Projekt 1–6) · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Stopp-Feld · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) · `0E` Projektname (u8 Projekt, UTF-8, max. 32 Byte) · `11` Projekte (u8 Anzahl 2–12, je r,g,b) · `15` Farbsättigung (u8 0–100 %) · `14` Token für WLAN (u8 Länge, Text) · `13` Ring-Anzeige (u8 laufend ganz, u8 Auswahl ganz) · `12` Ring bei Stopp (u8 Modus 0 aus/1 Farbe/2 Effekte, u16 Minuten, 0 = immer, r, g, b) · `0F` WLAN speichern (u8 Länge + SSID, u8 Länge + Passwort; gleicher Name ändert, leere SSID = alle vergessen) · `10` WLAN vergessen (u8 Länge + SSID) |
+| Ereignis | `…1003` notify | seq (u32), Unix-Zeit (u32), Projekt (u8, `FE` = Stopp), Art (u8: 0 Wechsel, 1 Korrektur, 2 Beendet) |
+| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB (alt, nur Projekt 1–6) · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Stopp-Feld · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) · `0E` Projektname (u8 Projekt, UTF-8, max. 32 Byte) · `11` Projekte (u8 Anzahl 2–12, je r,g,b) · `15` Farbsättigung (u8 0–100 %) · `14` Token für WLAN (u8 Länge, Text) · `13` Ring-Anzeige (u8 laufend ganz, u8 Auswahl ganz) · `12` Ring bei Stopp (u8 Modus 0 aus/1 Farbe/2 Effekte, u16 Minuten, 0 = immer, r, g, b) · `0F` WLAN speichern (u8 Länge + SSID, u8 Länge + Passwort; gleicher Name ändert, leere SSID = alle vergessen) · `10` WLAN vergessen (u8 Länge + SSID) · `16` WLAN jetzt neu verbinden |
 | Info | `…1005` read | Firmware-Version |
 | WLANs | `…1006` read/notify | Text, je Zeile ein WLAN: zuerst das verbundene (leer = keins), dann alle gespeicherten |
+| WLAN-Status | `…1007` read/notify | Klartext (max. 180 Byte): was der Buzzer gerade tut bzw. warum es nicht klappt (z. B. „Passwort falsch?“), Signal, IP, und welche gespeicherten WLANs der letzte Scan gesehen hat |

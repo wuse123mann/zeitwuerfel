@@ -244,6 +244,31 @@ fun BuzzerKarte(einst: Einstellungen) {
                     else -> "Kein WLAN gespeichert"
                 }
             )
+            // Ausführlicher Stand vom Buzzer: was er gerade tut, warum es nicht klappt, was er sieht
+            if (verbunden && status.wlanStatus.isNotEmpty()) {
+                Card(
+                    colors = androidx.compose.material3.CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        status.wlanStatus,
+                        Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else if (verbunden && status.wlanListe.isNotEmpty()) {
+                Text(
+                    "Genauen WLAN-Status zeigt die Firmware ab 1.6.5.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (verbunden && status.wlan != 2 && status.wlanListe.isNotEmpty()) {
+                OutlinedButton({ Buzzer.befehl(Buzzer.CMD_WLAN_NEU) }) { Text("WLAN jetzt neu verbinden") }
+            }
             Text(
                 "Bis zu ${Buzzer.MAX_WLANS} WLANs, z. B. Büro und Home-Office: Der Buzzer nimmt das stärkste, das " +
                     "gerade erreichbar ist. Mit WLAN holt er sich die Uhrzeit aus dem Internet, und Updates " +

@@ -38,7 +38,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.6.4"
+#define FW_VERSION "1.6.5"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -64,6 +64,7 @@ static const uint32_t KANAL_SUMME_MAX = 5100;
 #define UUID_CONTROL "7a3e1004-2f5d-4c1b-9b0e-5a7c3e9d0001"  // write: Befehle
 #define UUID_INFO    "7a3e1005-2f5d-4c1b-9b0e-5a7c3e9d0001"  // read: Firmware-Version
 #define UUID_WLANS   "7a3e1006-2f5d-4c1b-9b0e-5a7c3e9d0001"  // read/notify: verbundenes WLAN, dann alle gespeicherten (je Zeile)
+#define UUID_WLAN_ST "7a3e1007-2f5d-4c1b-9b0e-5a7c3e9d0001"  // read/notify: WLAN-Status als Text (Diagnose)
 
 enum : uint8_t {
   CMD_SET_TIME   = 0x01,  // u32 epoch
@@ -83,6 +84,7 @@ enum : uint8_t {
   CMD_TOKEN      = 0x14,  // u8 Länge, Token (max. 32) für den Zugriff über WLAN
   CMD_SAETTIGUNG = 0x15,  // u8 0–100 %: Weißanteil der Farben am Ring abziehen
   CMD_RINGMODUS  = 0x13,  // u8 laufendes Projekt ganzer Ring (1) / nur Abschnitt (0), u8 Auswahl ganzer Ring (1) / alle Abschnitte (0)
+  CMD_WLAN_NEU   = 0x16,  // WLAN jetzt neu suchen/verbinden (wenn nicht verbunden)
   CMD_EFFEKTE    = 0x12,  // u8 Modus (0 aus, 1 Farbe, 2 Effekte), u16 Minuten bis aus (0 = immer), r, g, b
 };
 
@@ -131,6 +133,7 @@ U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE, PIN_SCL, PIN_SD
 NimBLECharacteristic* chState = nullptr;
 NimBLECharacteristic* chEvent = nullptr;
 NimBLECharacteristic* chWlans = nullptr;
+NimBLECharacteristic* chWlanStatus = nullptr;
 static volatile bool connected = false;
 
 struct Cmd { uint8_t len; uint8_t data[120]; };
@@ -225,7 +228,23 @@ static bool wlanAnzeigeAktiv(uint32_t now) {
   return false;
 }
 
+// ---- Diagnose für die App: was der Buzzer beim Verbinden erlebt
+static volatile uint8_t wlanGrund = 0;     // letzter Trennungsgrund (ESP-IDF reason)
+static int8_t wlanVersuchIndex = -1;       // welches gespeicherte WLAN gerade/zuletzt probiert wird
+static bool wlanDirektVersuch = false;     // ohne Scan-Treffer probiert
+static uint8_t wlanDirekt = 0;             // reihum für Direktversuche
+static int wlanScanAnzahl = -1;            // Netze im letzten Scan (-1 noch keiner, -2 fehlgeschlagen)
+static int16_t wlanScanRssi[MAX_WLANS];    // gespeicherte WLANs im letzten Scan (0 = nicht gefunden)
+static uint8_t wlanFehlschlag = 0;         // 0 keiner, 1 nicht gefunden, 2 Verbinden fehlgeschlagen, 3 verloren
+static uint32_t wlanVerbundenSeit = 0;
+static bool wlanEreignisDa = false;
+
 static void wlanStarten() {
+  if (!wlanEreignisDa) {
+    WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) { wlanGrund = info.wifi_sta_disconnected.reason; },
+                 ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+    wlanEreignisDa = true;
+  }
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false);
   WiFi.disconnect(true);
@@ -243,7 +262,84 @@ static void wlanStarten() {
   wlanSchrittSetzen(W_SCAN_STARTEN);
 }
 
+static String wlanGrundText(uint8_t g) {
+  switch (g) {
+    case 0: return "";
+    case 2: case 15: case 202: case 204: return "Passwort falsch?";
+    case 201: return "nicht in Reichweite";
+    case 200: return "Signal verloren";
+    case 203: return "Router lehnt ab";
+    case 8: return "vom Router getrennt";
+    default: return String("Fehler ") + g;
+  }
+}
+
+static int rssiProzent(int r) { return constrain(2 * (r + 100), 0, 100); }
+
+// Kurzer Klartext (max. ~180 Byte, passt in eine Bluetooth-Nachricht)
+static String wlanStatusBauen() {
+  uint32_t now = millis();
+  String t;
+  String ssid = wlanVersuchIndex >= 0 && wlanVersuchIndex < wlanAnzahl ? String(wlanSsid[wlanVersuchIndex]) : String("");
+  switch (wlanSchritt) {
+    case W_AUS:
+      return "Kein WLAN gespeichert";
+    case W_SCAN_STARTEN:
+    case W_SCANNT:
+      t = "Suche WLANs …";
+      break;
+    case W_VERBINDET:
+      t = "Verbinde mit " + ssid + (wlanDirektVersuch ? " (im Scan nicht gesehen)" : "") + " …";
+      break;
+    case W_VERBUNDEN: {
+      int r = WiFi.RSSI();
+      t = "Verbunden mit " + WiFi.SSID() + ", Signal " + rssiProzent(r) + " % (" + r + " dBm), IP " +
+          WiFi.localIP().toString() + ", seit " + (now - wlanVerbundenSeit) / 60000 + " min";
+      return t;
+    }
+    case W_WARTEN: {
+      if (wlanFehlschlag == 1) t = ssid + " nicht gefunden";
+      else if (wlanFehlschlag == 2) t = ssid + ": Verbindung fehlgeschlagen";
+      else t = "Verbindung verloren";
+      String g = wlanGrundText(wlanGrund);
+      if (g.length() && wlanFehlschlag != 1) t += " (" + g + ")";
+      int rest = max(0, (int)(30000 - (now - wlanSchrittSeit)) / 1000);
+      t += ". Neuer Versuch in " + String(rest / 5 * 5 + 5) + " s";
+      break;
+    }
+  }
+  if (wlanScanAnzahl == -2) t += "\nScan fehlgeschlagen";
+  else if (wlanScanAnzahl >= 0) {
+    t += "\nScan: " + String(wlanScanAnzahl) + " Netze";
+    for (int i = 0; i < wlanAnzahl; i++) {
+      t += "\n" + String(wlanSsid[i]) + ": ";
+      if (wlanScanRssi[i]) { t += rssiProzent(wlanScanRssi[i]); t += " %"; }
+      else t += "nicht gesehen";
+    }
+  }
+  if (t.length() > 180) {                    // an einer UTF-8-Grenze kürzen
+    int n = 180;
+    while (n > 0 && (t[n] & 0xC0) == 0x80) n--;
+    t = t.substring(0, n);
+  }
+  return t;
+}
+
+static String wlanStatusZuletzt;
+static void wlanStatusMelden() {
+  static uint32_t zuletzt = 0;
+  if (millis() - zuletzt < 2000) return;
+  zuletzt = millis();
+  String t = wlanStatusBauen();
+  if (t == wlanStatusZuletzt) return;
+  wlanStatusZuletzt = t;
+  if (!chWlanStatus) return;
+  chWlanStatus->setValue((uint8_t*)t.c_str(), t.length());
+  if (connected) chWlanStatus->notify();
+}
+
 static void wlanPruefen() {
+  wlanStatusMelden();
   uint32_t dauer = millis() - wlanSchrittSeit;
   switch (wlanSchritt) {
     case W_AUS:
@@ -262,25 +358,35 @@ static void wlanPruefen() {
           if (ssid == wlanSsid[i] && WiFi.RSSI(k) > besteRssi) { beste = i; besteRssi = WiFi.RSSI(k); }
         }
       }
-      WiFi.scanDelete();
-      if (beste >= 0) {
-        WiFi.begin(wlanSsid[beste], wlanPw[beste]);
-        wlanSchrittSetzen(W_VERBINDET);
-      } else {
-        wlanVersucht = true;
-        wlanAnzeigen(false);
-        wlanSchrittSetzen(W_WARTEN);
+      wlanScanAnzahl = n >= 0 ? n : -2;
+      if (n < 0) WiFi.scanDelete();
+      if (wlanAnzahl == 0) { wlanSchrittSetzen(W_AUS); break; }
+      for (int i = 0; i < wlanAnzahl; i++) {
+        wlanScanRssi[i] = 0;
+        for (int k = 0; k < n; k++)
+          if (WiFi.SSID(k) == wlanSsid[i] && (wlanScanRssi[i] == 0 || WiFi.RSSI(k) > wlanScanRssi[i])) wlanScanRssi[i] = WiFi.RSSI(k);
       }
+      WiFi.scanDelete();
+      // Nichts gefunden (versteckt, Scan gestört durch Bluetooth …): trotzdem reihum direkt probieren
+      wlanDirektVersuch = beste < 0;
+      if (beste < 0) beste = wlanDirekt++ % wlanAnzahl;
+      wlanVersuchIndex = beste;
+      wlanGrund = 0;
+      WiFi.begin(wlanSsid[beste], wlanPw[beste]);
+      wlanSchrittSetzen(W_VERBINDET);
       break;
     }
     case W_VERBINDET:
       if (WiFi.status() == WL_CONNECTED) {
         wlanSchrittSetzen(W_VERBUNDEN);
         wlanVersucht = false;
+        wlanFehlschlag = 0;
+        wlanVerbundenSeit = millis();
         wlanAnzeigen(true);
         wlanListeMelden();
         apiStarten();
-      } else if (dauer > 20000) {
+      } else if (dauer > 20000 || (dauer > 3000 && (WiFi.status() == WL_CONNECT_FAILED || WiFi.status() == WL_NO_SSID_AVAIL))) {
+        wlanFehlschlag = (WiFi.status() == WL_NO_SSID_AVAIL || wlanGrund == 201) ? 1 : 2;
         WiFi.disconnect();
         wlanVersucht = true;
         wlanAnzeigen(false);
@@ -289,6 +395,7 @@ static void wlanPruefen() {
       break;
     case W_VERBUNDEN:
       if (WiFi.status() != WL_CONNECTED) {
+        wlanFehlschlag = 3;
         WiFi.disconnect();
         wlanListeMelden();
         wlanSchrittSetzen(W_SCAN_STARTEN);
@@ -940,6 +1047,11 @@ static void setupBle() {
     UUID_CONTROL, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
   chCtrl->setCallbacks(new ControlCB());
   chWlans = svc->createCharacteristic(UUID_WLANS, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  chWlanStatus = svc->createCharacteristic(UUID_WLAN_ST, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  {
+    String t = wlanStatusBauen();
+    chWlanStatus->setValue((uint8_t*)t.c_str(), t.length());
+  }
   NimBLECharacteristic* chInfo = svc->createCharacteristic(UUID_INFO, NIMBLE_PROPERTY::READ);
   chInfo->setValue(FW_VERSION);
   svc->start();
@@ -1118,7 +1230,8 @@ static void apiSync() {
   j += ",\"wlanAktiv\":"; j += jsonText(wlanSchritt == W_VERBUNDEN ? WiFi.SSID().c_str() : "");
   j += ",\"wlanListe\":[";
   for (int i = 0; i < wlanAnzahl; i++) { if (i) j += ","; j += jsonText(wlanSsid[i]); }
-  j += "],\"ereignisse\":[";
+  j += "],\"wlanStatus\":"; j += jsonText(wlanStatusBauen().c_str());
+  j += ",\"ereignisse\":[";
   for (int i = 0; i < eventCount; i++) {
     if (i) j += ",";
     j += "["; j += events[i].seq; j += ","; j += events[i].epoch; j += ",";
@@ -1237,6 +1350,12 @@ static void handleCmd(const Cmd& c) {
       }
       break;
     }
+    case CMD_WLAN_NEU:
+      if (wlanAnzahl > 0 && wlanSchritt != W_VERBUNDEN && wlanSchritt != W_VERBINDET && wlanSchritt != W_SCANNT) {
+        WiFi.disconnect();
+        wlanSchrittSetzen(W_SCAN_STARTEN);
+      }
+      break;
     case CMD_SAETTIGUNG:
       if (c.len < 2) break;
       saettigung = min((int)d[0], 100);
