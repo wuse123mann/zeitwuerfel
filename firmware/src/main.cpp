@@ -38,7 +38,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.6.3"
+#define FW_VERSION "1.6.4"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -197,6 +197,34 @@ static void wlanLaden() {
 
 static void wlanSchrittSetzen(WlanSchritt w) { wlanSchritt = w; wlanSchrittSeit = millis(); }
 
+// Nach dem Einschalten einmal den WLAN-Stand zeigen: Ring grün nach Signalstärke (Rest weiß),
+// rot wenn keine Verbindung zustande kam. Drehen oder Drücken beendet die Anzeige.
+static const uint32_t WLAN_ANZEIGE_MS = 4000;
+static int8_t wlanAnzeigeProzent = -1;     // -1 keine Anzeige, -2 nicht verbunden, sonst 0–100
+static uint32_t wlanAnzeigeStart = 0;
+static bool wlanAnzeigeErledigt = false;
+static char wlanAnzeigeName[33] = "";
+
+static void wlanAnzeigen(bool verbunden) {
+  if (wlanAnzeigeErledigt) return;          // nur beim ersten Versuch nach dem Start
+  wlanAnzeigeErledigt = true;
+  if (verbunden) {
+    wlanAnzeigeProzent = constrain(2 * (WiFi.RSSI() + 100), 0, 100);   // −50 dBm und besser = 100 %
+    strlcpy(wlanAnzeigeName, WiFi.SSID().c_str(), sizeof(wlanAnzeigeName));
+  } else {
+    wlanAnzeigeProzent = -2;
+    wlanAnzeigeName[0] = 0;
+  }
+  wlanAnzeigeStart = millis();
+}
+
+static bool wlanAnzeigeAktiv(uint32_t now) {
+  if (wlanAnzeigeProzent == -1) return false;
+  if (now - wlanAnzeigeStart < WLAN_ANZEIGE_MS) return true;
+  wlanAnzeigeProzent = -1;
+  return false;
+}
+
 static void wlanStarten() {
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false);
@@ -240,6 +268,7 @@ static void wlanPruefen() {
         wlanSchrittSetzen(W_VERBINDET);
       } else {
         wlanVersucht = true;
+        wlanAnzeigen(false);
         wlanSchrittSetzen(W_WARTEN);
       }
       break;
@@ -248,11 +277,13 @@ static void wlanPruefen() {
       if (WiFi.status() == WL_CONNECTED) {
         wlanSchrittSetzen(W_VERBUNDEN);
         wlanVersucht = false;
+        wlanAnzeigen(true);
         wlanListeMelden();
         apiStarten();
       } else if (dauer > 20000) {
         WiFi.disconnect();
         wlanVersucht = true;
+        wlanAnzeigen(false);
         wlanSchrittSetzen(W_WARTEN);
       }
       break;
@@ -651,6 +682,23 @@ static void zeichnen() {
     return;
   }
 
+  if (wlanAnzeigeAktiv(now)) {
+    uint32_t w = now - wlanAnzeigeStart;
+    if (wlanAnzeigeProzent == -2) {           // keine Verbindung: rot, am Ende ausblenden
+      static const uint8_t rot[3] = {255, 0, 0};
+      int lv = w < 3000 ? 160 : 160 * (WLAN_ANZEIGE_MS - w) / 1000;
+      ringFuellen(rot, lv);
+    } else {                                  // Signal: grün im Uhrzeigersinn auffüllen, Rest weiß
+      static const uint8_t gruen[3] = {0, 255, 0};
+      static const uint8_t weiss[3] = {255, 255, 255};
+      int n = (wlanAnzeigeProzent * NUM_LEDS + 50) / 100;
+      int bis = w < 800 ? w * NUM_LEDS / 800 : NUM_LEDS;
+      for (int i = 0; i < NUM_LEDS && i < bis; i++) setzen(i, i < n ? gruen : weiss, i < n ? 255 : 60);
+    }
+    ausgeben();
+    return;
+  }
+
   uint32_t t = now - effektStart;
   switch (effekt) {
     case E_HALLO: {  // nach dem Einschalten einmal reihum alle Projektfarben
@@ -778,7 +826,18 @@ static void oledAnzeigen(int modusJetzt, int auswahlJetzt, int zeigen) {
   const char* titel = nullptr;
   const char* name;
   bool ausmachen = false;
-  if (zeigen >= 0) {
+  static char wlanTitel[24];
+  bool wlanZeigen = modusJetzt != 1 && zeigen < 0 && wlanAnzeigeAktiv(now);
+  if (wlanZeigen) {
+    if (wlanAnzeigeProzent == -2) {
+      titel = "WLAN";
+      name = "nicht verbunden";
+    } else {
+      snprintf(wlanTitel, sizeof(wlanTitel), "WLAN verbunden %d %%", wlanAnzeigeProzent);
+      titel = wlanTitel;
+      name = wlanAnzeigeName;
+    }
+  } else if (zeigen >= 0) {
     name = namen[zeigen];
   } else if (modusJetzt == 1) {
     titel = auswahlJetzt == pauseProj ? "kurz Pause, lang Ende" : "Drücken = starten";
@@ -791,7 +850,7 @@ static void oledAnzeigen(int modusJetzt, int auswahlJetzt, int zeigen) {
     if (gestopptSeit == 0) gestopptSeit = now;
     ausmachen = now - gestopptSeit > 20000;
   }
-  if (aktuell != KEINS || modusJetzt == 1 || zeigen >= 0) gestopptSeit = 0;
+  if (aktuell != KEINS || modusJetzt == 1 || zeigen >= 0 || wlanZeigen) gestopptSeit = 0;
 
   if (ausmachen) {
     if (oledAn) { oled.setPowerSave(1); oledAn = false; }
@@ -1352,6 +1411,7 @@ static void eingaben() {
       if (r > 0) r--; else r++;
     }
     auswahl = ((auswahl + r) % numProj + numProj) % numProj;
+    wlanAnzeigeProzent = -1;
     gestopptMs = 0;
     auswahlBis = now + AUSWAHL_MS;
     effekt = E_KEINER;
@@ -1361,6 +1421,7 @@ static void eingaben() {
   switch (tasterLesen()) {
     case T_KURZ:
       zeigeProj = -1;
+      wlanAnzeigeProzent = -1;
       if (modus == AUSWAHL) {
         modus = ANZEIGE;
         if (auswahl == pauseProj) anhalten();
@@ -1377,6 +1438,7 @@ static void eingaben() {
       break;
     case T_LANG:
       zeigeProj = -1;
+      wlanAnzeigeProzent = -1;
       if (modus == AUSWAHL) {
         modus = ANZEIGE;
         if (auswahl == pauseProj) beenden();
