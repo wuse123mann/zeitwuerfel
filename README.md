@@ -59,6 +59,7 @@ Neustart des Handys von selbst.
 * **Bluetooth verwenden** (unter **Buzzer**): Ausgeschaltet sucht die App nie mehr per Bluetooth, auch
   nicht, wenn du Bluetooth am Handy einschaltest, und gleicht nur über WLAN ab. Zum Einrichten eines
   neuen Buzzers oder WLANs wieder einschalten (das WLAN-Passwort und der Schlüssel gehen per Bluetooth).
+
 ## Teileliste (ca. 15–20 €)
 
 | Teil | Hinweis |
