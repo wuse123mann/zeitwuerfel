@@ -34,7 +34,19 @@ data class Abschnitt(
 data class Seite(val name: String, val farbe: Int)
 
 object Farben {
+    /**
+     * Kräftige Farben wie bei WLED (Schnellfarben dort: FF0000, FFA000, FFC800, 08FF00, 00FFC8,
+     * 0000FF, …). Am Ring wird nur noch die WLED-Gammakorrektur (2,8) gerechnet.
+     * Reihenfolge wie früher: Rot, Orange, Gelb, Hellgrün, Grün, Türkis, Hellblau, Blau, Violett,
+     * Lila, Pink, Grau.
+     */
     val auswahl = listOf(
+        0xFFFF0000, 0xFFFFA000, 0xFFFFC800, 0xFF80FF00, 0xFF08FF00, 0xFF00FFC8,
+        0xFF0090FF, 0xFF0000FF, 0xFF8000FF, 0xFFC000FF, 0xFFFF00A0, 0xFF8C8C8C,
+    ).map { it.toInt() }
+
+    /** Die früheren Bildschirmfarben – werden einmalig auf die neuen umgestellt. */
+    val alt = listOf(
         0xFFE64646, 0xFFF08C28, 0xFFF0C814, 0xFF8CD23C, 0xFF3CC85A, 0xFF28C8B4,
         0xFF32AAF0, 0xFF4A7CF0, 0xFF7850E6, 0xFFAA32DC, 0xFFE63CA0, 0xFF8C8C8C,
     ).map { it.toInt() }
@@ -48,6 +60,23 @@ class Einstellungen(context: Context) {
     }
 
     private val p = context.getSharedPreferences("einstellungen", Context.MODE_PRIVATE)
+
+    init {
+        // Einmalig: alte Bildschirmfarben auf die WLED-Farben umstellen (gleiche Stelle in der Liste)
+        if (!p.getBoolean("wledFarben", false)) {
+            val e = p.edit()
+            for (i in 0 until MAX_PROJEKTE) {
+                if (!p.contains("farbe$i")) continue
+                val k = Farben.alt.indexOf(p.getInt("farbe$i", 0))
+                if (k >= 0) e.putInt("farbe$i", Farben.auswahl[k])
+            }
+            if (p.contains("pausenFarbe")) {
+                val k = Farben.alt.indexOf(p.getInt("pausenFarbe", 0))
+                if (k >= 0) e.putInt("pausenFarbe", Farben.auswahl[k])
+            }
+            e.putBoolean("wledFarben", true).apply()
+        }
+    }
 
     private val standard = listOf(
         Seite("Projekt A", Farben.auswahl[0]),

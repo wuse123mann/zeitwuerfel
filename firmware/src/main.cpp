@@ -38,7 +38,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.6.6"
+#define FW_VERSION "1.7.0"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -82,7 +82,7 @@ enum : uint8_t {
   CMD_WLAN_WEG   = 0x10,  // u8 Länge, SSID: dieses WLAN vergessen
   CMD_PROJEKTE   = 0x11,  // u8 Anzahl (2–12), dann je Projekt r,g,b
   CMD_TOKEN      = 0x14,  // u8 Länge, Token (max. 32) für den Zugriff über WLAN
-  CMD_SAETTIGUNG = 0x15,  // u8 0–100 %: Weißanteil der Farben am Ring abziehen
+  CMD_SAETTIGUNG = 0x15,  // (veraltet, ab 1.7.0 ohne Wirkung)
   CMD_RINGMODUS  = 0x13,  // u8 laufendes Projekt ganzer Ring (1) / nur Abschnitt (0), u8 Auswahl ganzer Ring (1) / alle Abschnitte (0)
   CMD_WLAN_NEU   = 0x16,  // WLAN jetzt neu suchen/verbinden (wenn nicht verbunden)
   CMD_EFFEKTE    = 0x12,  // u8 Modus (0 aus, 1 Farbe, 2 Effekte), u16 Minuten bis aus (0 = immer), r, g, b
@@ -547,42 +547,20 @@ static int ledIndex(int i) {  // logische Position 0..23 im Uhrzeigersinn → LE
   return ((ledStart + k) % NUM_LEDS + NUM_LEDS) % NUM_LEDS;
 }
 
-// Farben aus der App sind Bildschirmfarben (sRGB). LEDs sind linear: Ohne Gamma-Korrektur wirken
-// kleine Anteile viel zu hell, Rot (230,70,70) wird rosa-weiß. gamma8 (Gamma 2,6) macht daraus
-// (196,5,5) – kräftig rot. Helligkeit und Animationen bleiben linear.
-// Dazu wird der Weißanteil (der kleinste der drei Werte) abgezogen und die Farbe wieder auf ihre
-// Helligkeit hochgerechnet: Rot (230,70,70) → (230,0,0), Grün (60,200,90) → (0,200,43).
-// Fast graue Farben (z. B. das Stopp-Feld) bleiben, wie sie sind.
+// Farben wie bei WLED: Die App schickt kräftige, voll gesättigte Farben (z. B. FF0000, 8000FF),
+// und hier wird nur die Gammakorrektur von WLED (2,8) angewandt – keine weiteren Korrekturen.
+// Ohne Gamma wirken kleine Anteile viel zu hell (Farben werden weißlich).
+static uint8_t gamma28[256];
+static bool gammaBereit = false;
+
 static void setzen(int pos, const uint8_t* c, int level) {  // level 0..255
+  if (!gammaBereit) {
+    for (int i = 0; i < 256; i++) gamma28[i] = (uint8_t)(powf(i / 255.0f, 2.8f) * 255.0f + 0.5f);
+    gammaBereit = true;
+  }
   uint8_t* p = px[ledIndex(pos)];
   int l = level * brightness / 255;
-  // Erst in Lichtstärke umrechnen (Gamma), dann den Weißanteil abziehen. Andersherum gingen
-  // kleine Nebenanteile verloren (Violett wurde fast reines Blau, Blau zu dunkel).
-  int lin[3];
-  for (int k = 0; k < 3; k++) lin[k] = Adafruit_NeoPixel::gamma8(c[k]);
-  int cmx = max(c[0], max(c[1], c[2])), cmn = min(c[0], min(c[1], c[2]));
-  int mx = max(lin[0], max(lin[1], lin[2])), mn = min(lin[0], min(lin[1], lin[2]));
-  bool bunt = cmx > 0 && (cmx - cmn) * 100 / cmx >= 25;   // Grautöne bleiben grau
-  int abzug = bunt && mx > mn ? mn * saettigung / 100 : 0;
-  int v[3];
-  for (int k = 0; k < 3; k++) v[k] = constrain(abzug > 0 ? (lin[k] - abzug) * mx / (mx - abzug) : lin[k], 0, 255);
-  // Violett-Ausgleich: Das LED-Blau ist viel tiefer als Bildschirm-Blau, ein Violett mit wenig
-  // Rot wirkt am Ring blau. Auf der violetten Seite (Blau vorne, Rot vor Grün) bekommt Rot mehr
-  // Anteil; reines Blau (kein Rot) und Lila/Magenta (Rot ab 40 % von Blau) bleiben unverändert.
-  if (bunt && v[2] > 0 && v[2] >= v[0] && v[0] > v[1]) {
-    float t = (float)(v[0] - v[1]) / (v[2] - v[1]);
-    if (t < 0.4f) v[0] = v[1] + (int)(0.4f * powf(t / 0.4f, 0.3f) * (v[2] - v[1]) + 0.5f);
-  }
-  // Grün-Ausgleich: Die grüne LED ist bei gleichem Wert etwa doppelt so hell wie die rote und
-  // wirkt dadurch hell und gelblich („Limette“). Grüne Farben (Grün vorne) werden dunkler und
-  // ein Rotanteil wird zurückgenommen. Je näher an Gelb oder Türkis, desto weniger.
-  if (bunt && v[1] > 0 && v[1] >= v[0] && v[1] >= v[2]) {
-    float w = (float)(v[1] - max(v[0], v[2])) / v[1];        // 1 = reines Grün, 0 = Gelb/Türkis
-    if (v[0] > v[2]) v[0] = v[2] + (int)((v[0] - v[2]) * (1.0f - 0.6f * w));
-    float f = 1.0f - 0.35f * w;
-    for (int k = 0; k < 3; k++) v[k] = (int)(v[k] * f + 0.5f);
-  }
-  for (int k = 0; k < 3; k++) p[k] = v[k] * l / 255;
+  for (int k = 0; k < 3; k++) p[k] = gamma28[c[k]] * l / 255;
 }
 
 // Die 24 LEDs werden gleichmäßig auf die Projekte verteilt (bei 6: je 4, bei 12: je 2)
