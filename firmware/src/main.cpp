@@ -26,6 +26,8 @@
 // und bestätigt hat. Der Buzzer hängt am USB, er braucht keinen Akku und schläft nie.
 
 #include <Arduino.h>
+#include "esp_timer.h"
+#include "driver/gpio.h"
 #include <Preferences.h>
 #include <NimBLEDevice.h>
 #include <Adafruit_NeoPixel.h>
@@ -38,7 +40,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.7.0"
+#define FW_VERSION "1.7.1"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -466,48 +468,62 @@ static void loadAll() {
 }
 
 // ---------------------------------------------------------------- Drehgeber
-// Jeder gültige Wechsel der beiden Signale zählt eine Viertelraste. Gezählt wird aber erst, wenn
-// der Drehgeber wieder in einer Raste liegt (Ruhelage der Signale): dann zählt eine Raste in die
-// Richtung, in die mindestens eine halbe Raste gedreht wurde, und der Zähler beginnt neu.
-// So kann Prellen oder ein verpasster Wechsel den Zähler nicht dauerhaft gegen die spürbaren
-// Rasten verschieben (sonst „mal ein Klick, mal zwei“ pro Projekt).
-static const int8_t ENC_TAB[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
-static volatile uint8_t encAlt = 0;
-static volatile uint8_t encRuhe = 3;      // Signale in der Raste (beim Start gelesen, lernt nach)
-static volatile int8_t encViertel = 0;    // Viertel seit der letzten Raste
+// Abtasten statt Interrupts: Ein Zeitgeber liest die beiden Pins 2000-mal pro Sekunde und schickt
+// sie durch eine feste Zustandstabelle (Verfahren von Ben Buxton). Gezählt wird erst, wenn eine
+// ganze Raste vollständig und in der richtigen Reihenfolge durchlaufen ist. Prellen springt nur
+// zwischen Nachbarzuständen hin und her und zählt nie; nichts muss gelernt werden.
+// Vorher (Interrupts + Nachlernen der Ruhelage) ging gelegentlich ein Klick verloren.
+static const uint8_t ENC_RECHTS = 0x10, ENC_LINKS = 0x20;
+// Volle Schritte: 4 Wechsel pro Raste (übliche EC11, Ruhe bei 11)
+static const uint8_t ENC_VOLL[7][4] = {
+  {0x0, 0x2, 0x4, 0x0},               // Start
+  {0x3, 0x0, 0x1, 0x0 | ENC_RECHTS},  // rechts: Ende
+  {0x3, 0x2, 0x0, 0x0},               // rechts: Anfang
+  {0x3, 0x2, 0x1, 0x0},               // rechts: Mitte
+  {0x6, 0x0, 0x4, 0x0},               // links: Anfang
+  {0x6, 0x5, 0x0, 0x0 | ENC_LINKS},   // links: Ende
+  {0x6, 0x5, 0x4, 0x0},               // links: Mitte
+};
+// Halbe Schritte: 2 Wechsel pro Raste (Ruhe bei 11 und bei 00)
+static const uint8_t ENC_HALB[6][4] = {
+  {0x3, 0x2, 0x1, 0x0},               // Ruhe 11
+  {0x3 | ENC_LINKS, 0x0, 0x1, 0x0},   // links von 11
+  {0x3 | ENC_RECHTS, 0x2, 0x0, 0x0},  // rechts von 11
+  {0x3, 0x5, 0x4, 0x0},               // Ruhe 00
+  {0x3, 0x3, 0x4, 0x0 | ENC_RECHTS},  // rechts von 00
+  {0x3, 0x5, 0x3, 0x0 | ENC_LINKS},   // links von 00
+};
+static volatile uint8_t encZustand = 0;
 static volatile int16_t encGezaehlt = 0;  // ganze Rasten, noch nicht abgeholt
+static bool encHalbZuletzt = false;
 static portMUX_TYPE encMux = portMUX_INITIALIZER_UNLOCKED;
+static esp_timer_handle_t encTimer = nullptr;
 
-static void IRAM_ATTR encIsr() {
-  uint8_t s = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
-  portENTER_CRITICAL_ISR(&encMux);
-  if (s != encAlt) {
-    encViertel += ENC_TAB[(encAlt << 2) | s];
-    encAlt = s;
-    bool halbe = ausrichtBits & 4;          // 2 Wechsel pro Raste: Ruhe bei 00 und 11
-    if (s == encRuhe || (halbe && s == (encRuhe ^ 3))) {
-      int8_t schwelle = halbe ? 1 : 2;
-      if (encViertel >= schwelle) encGezaehlt++;
-      else if (encViertel <= -schwelle) encGezaehlt--;
-      encViertel = 0;
-    }
-  }
-  portEXIT_CRITICAL_ISR(&encMux);
+static void encAbtasten(void*) {
+  uint8_t s = (gpio_get_level((gpio_num_t)PIN_ENC_A) << 1) | gpio_get_level((gpio_num_t)PIN_ENC_B);
+  bool halbe = ausrichtBits & 4;
+  portENTER_CRITICAL(&encMux);
+  if (halbe != encHalbZuletzt) { encZustand = 0; encHalbZuletzt = halbe; }
+  uint8_t z = encZustand & 0x0F;
+  if (halbe) encZustand = ENC_HALB[z < 6 ? z : 0][s];
+  else encZustand = ENC_VOLL[z < 7 ? z : 0][s];
+  uint8_t r = encZustand & 0x30;
+  if (r == ENC_RECHTS) encGezaehlt++;
+  else if (r == ENC_LINKS) encGezaehlt--;
+  portEXIT_CRITICAL(&encMux);
+}
+
+static void encStarten() {
+  esp_timer_create_args_t a = {};
+  a.callback = encAbtasten;
+  a.name = "drehgeber";
+  esp_timer_create(&a, &encTimer);
+  esp_timer_start_periodic(encTimer, 500);  // alle 0,5 ms
 }
 
 // Ganze Rasten seit dem letzten Aufruf
 static int encRasten() {
-  // Nachlernen: liegt der Knopf 1 s still außerhalb der gemerkten Ruhelage, aber mit offenem
-  // Zähler, war die Ruhelage falsch (z. B. beim Einschalten gerade gedreht) → diese übernehmen.
-  static uint8_t stillZustand = 0xFF;
-  static uint32_t stillSeit = 0;
-  uint8_t s = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
-  if (s != stillZustand) { stillZustand = s; stillSeit = millis(); }
   portENTER_CRITICAL(&encMux);
-  if (millis() - stillSeit > 1000 && encViertel != 0 && s == encAlt) {
-    encRuhe = s;
-    encViertel = 0;
-  }
   int r = encGezaehlt;
   encGezaehlt = 0;
   portEXIT_CRITICAL(&encMux);
@@ -1587,10 +1603,7 @@ void setup() {
     oled.sendBuffer();
   }
 
-  encAlt = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
-  encRuhe = encAlt;
-  attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), encIsr, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), encIsr, CHANGE);
+  encStarten();
 
   effektStarten(E_HALLO, -1);
   setupBle();
