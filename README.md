@@ -65,8 +65,10 @@ Neustart des Handys von selbst.
   neuen Buzzers oder WLANs wieder einschalten (das WLAN-Passwort und der Schlüssel gehen per Bluetooth).
 
 **Farben:** wie bei WLED – kräftige, voll gesättigte Farben (Rot FF0000, Orange FFA000, Gelb FFC800,
-Grün 08FF00, Türkis 00FFC8, Blau 0000FF, Violett 8000FF …), am Ring nur mit der WLED-Gammakorrektur
-(2,8). Ältere Projektfarben stellt die App einmalig auf die neuen um.
+Grün 08FF00, Türkis 00FFC8, Blau 0000FF, Violett A000FF, Lila D800FF …), am Ring nur mit der
+WLED-Gammakorrektur (2,8). Ältere Projektfarben stellt die App einmalig auf die neuen um. Unter
+**Projekte** lässt sich der Farbton jedes Projekts stufenlos feinjustieren; der Ring zeigt ihn beim
+Schieben live.
 
 ## Teileliste (ca. 15–20 €)
 

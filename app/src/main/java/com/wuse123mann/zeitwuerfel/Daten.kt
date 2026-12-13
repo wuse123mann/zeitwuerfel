@@ -42,8 +42,11 @@ object Farben {
      */
     val auswahl = listOf(
         0xFFFF0000, 0xFFFFA000, 0xFFFFC800, 0xFF80FF00, 0xFF08FF00, 0xFF00FFC8,
-        0xFF0090FF, 0xFF0000FF, 0xFF8000FF, 0xFFC000FF, 0xFFFF00A0, 0xFF8C8C8C,
+        0xFF0090FF, 0xFF0000FF, 0xFFA000FF, 0xFFD800FF, 0xFFFF00A0, 0xFF8C8C8C,
     ).map { it.toInt() }
+
+    /** Erste WLED-Fassung von Violett/Lila (am Ring zu blau) → neue Werte. */
+    val violettAlt = mapOf(0xFF8000FF.toInt() to 0xFFA000FF.toInt(), 0xFFC000FF.toInt() to 0xFFD800FF.toInt())
 
     /** Die früheren Bildschirmfarben – werden einmalig auf die neuen umgestellt. */
     val alt = listOf(
@@ -75,6 +78,15 @@ class Einstellungen(context: Context) {
                 if (k >= 0) e.putInt("pausenFarbe", Farben.auswahl[k])
             }
             e.putBoolean("wledFarben", true).apply()
+        }
+        if (!p.getBoolean("wledFarben2", false)) {
+            val e = p.edit()
+            for (i in 0 until MAX_PROJEKTE) {
+                if (!p.contains("farbe$i")) continue
+                Farben.violettAlt[p.getInt("farbe$i", 0)]?.let { e.putInt("farbe$i", it) }
+            }
+            if (p.contains("pausenFarbe")) Farben.violettAlt[p.getInt("pausenFarbe", 0)]?.let { e.putInt("pausenFarbe", it) }
+            e.putBoolean("wledFarben2", true).apply()
         }
     }
 

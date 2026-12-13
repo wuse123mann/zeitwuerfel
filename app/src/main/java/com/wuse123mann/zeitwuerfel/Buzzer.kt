@@ -189,6 +189,16 @@ object Buzzer : BleGeraet(
         namenSenden()
     }
 
+    /** Nur die Projektfarben schicken (für die Live-Vorschau beim Farbton-Regler). */
+    fun farbenSenden() {
+        if (!bereit || !verbunden) return
+        val seiten = einst.seiten()
+        schreiben(byteArrayOf(CMD_PROJEKTE.toByte(), seiten.size.toByte()) +
+            seiten.fold(ByteArray(0)) { a, s ->
+                a + byteArrayOf(((s.farbe shr 16) and 0xFF).toByte(), ((s.farbe shr 8) and 0xFF).toByte(), (s.farbe and 0xFF).toByte())
+            })
+    }
+
     /** Projektnamen fürs Display (UTF-8, auf 32 Byte gekürzt). */
     fun namenSenden() {
         if (!bereit || !verbunden) return

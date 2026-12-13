@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +59,20 @@ fun ProjekteSeite(einst: Einstellungen) {
     val scope = rememberCoroutineScope()
     val buzzer by Buzzer.status.collectAsState()
     var loeschen by remember { mutableStateOf<Int?>(null) }
+    // Live-Vorschau am Ring beim Farbton-Regler (gedrosselt), danach Abschnitt wieder ausblenden
+    val vorschau = remember { object { var zuletzt = 0L; var ausblenden: kotlinx.coroutines.Job? = null } }
+    fun farbeVorschau(i: Int, fertig: Boolean) {
+        val jetzt = android.os.SystemClock.uptimeMillis()
+        if (!fertig && jetzt - vorschau.zuletzt < 120) return
+        vorschau.zuletzt = jetzt
+        Buzzer.farbenSenden()
+        Buzzer.befehl(Buzzer.CMD_SHOW_FACE, i)
+        vorschau.ausblenden?.cancel()
+        vorschau.ausblenden = scope.launch {
+            delay(if (fertig) 4000 else 8000)
+            Buzzer.befehl(Buzzer.CMD_SHOW_FACE, 0xFF)
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -116,6 +131,16 @@ fun ProjekteSeite(einst: Einstellungen) {
                             )
                         }
                     }
+                    if (pause != i) FarbtonRegler(
+                        s.farbe,
+                        aendern = { f ->
+                            seiten[i] = seiten[i].copy(farbe = f)
+                            einst.speichereSeite(i, seiten[i])
+                            farbeVorschau(i, false)
+                        },
+                        fertig = { farbeVorschau(i, true) },
+                        ringAn = buzzer.erreichbar,
+                    )
                     Row(
                         Modifier.clickable {
                             pause = i; einst.pauseSeite = i; projekteSenden()
@@ -186,6 +211,36 @@ fun ProjekteSeite(einst: Einstellungen) {
                 }) { Text("Löschen") }
             },
             dismissButton = { TextButton({ loeschen = null }) { Text("Abbrechen") } },
+        )
+    }
+}
+
+/** Farbton stufenlos (volle Sättigung wie bei WLED); der Ring zeigt die Farbe beim Schieben. */
+@Composable
+private fun FarbtonRegler(farbe: Int, aendern: (Int) -> Unit, fertig: () -> Unit, ringAn: Boolean) {
+    val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(farbe, it) }
+    Column {
+        Text(
+            "Farbton feinjustieren: ${hsv[0].toInt()}°" + if (ringAn) " – der Ring zeigt ihn beim Schieben" else "",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Box(
+            Modifier.fillMaxWidth().padding(top = 6.dp).then(Modifier.height(8.dp))
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                .background(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        listOf(0f, 60f, 120f, 180f, 240f, 300f, 360f).map {
+                            Color(android.graphics.Color.HSVToColor(floatArrayOf(it % 360f, 1f, 1f)))
+                        }
+                    )
+                )
+        )
+        androidx.compose.material3.Slider(
+            value = hsv[0],
+            onValueChange = { aendern(android.graphics.Color.HSVToColor(floatArrayOf(it, 1f, 1f))) },
+            onValueChangeFinished = fertig,
+            valueRange = 0f..359f,
         )
     }
 }
