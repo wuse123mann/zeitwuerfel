@@ -186,6 +186,11 @@ class Einstellungen(context: Context) {
         get() = p.getBoolean("buzzerDrehUm", false)
         set(v) = p.edit().putBoolean("buzzerDrehUm", v).apply()
 
+    /** Buzzer auch per Bluetooth suchen/verbinden (aus = nur WLAN). */
+    var buzzerBluetooth: Boolean
+        get() = p.getBoolean("buzzerBt", true)
+        set(v) = p.edit().putBoolean("buzzerBt", v).apply()
+
     /** Für Drehgeber, die pro Raste nur zwei statt vier Signalwechsel liefern. */
     var buzzerHalbeRasten: Boolean
         get() = p.getBoolean("buzzerHalb", false)

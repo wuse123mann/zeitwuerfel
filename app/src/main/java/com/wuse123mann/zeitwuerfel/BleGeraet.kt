@@ -53,6 +53,7 @@ enum class Zustand(val text: String) {
     SUCHE("Suche …"),
     VERBINDE("Verbinde …"),
     VERBUNDEN("Verbunden"),
+    NUR_WLAN("Nicht erreichbar (nur WLAN, Bluetooth in der App aus)"),
 }
 
 /**
@@ -184,7 +185,7 @@ abstract class BleGeraet(
                     try { gatt?.close() } catch (_: Exception) {}
                     gatt = null
                     schlange.clear(); beschaeftigt = false
-                    if (aktiv) _status.value = _status.value.copy(zustand = Zustand.SUCHE)
+                    if (aktiv) _status.value = _status.value.copy(zustand = sucheOderNurWlan())
                     nachBluetoothAus()
                 }
                 android.bluetooth.BluetoothAdapter.STATE_ON -> handler.post { if (aktiv) suchen() }
@@ -215,8 +216,34 @@ abstract class BleGeraet(
 
     private val adapter get() = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
 
+    /** Darf per Bluetooth gesucht/verbunden werden? (Unterklassen: Einstellung „nur WLAN“) */
+    protected open val bluetoothErlaubt: Boolean get() = true
+
+    private fun sucheOderNurWlan() = if (bluetoothErlaubt) Zustand.SUCHE else Zustand.NUR_WLAN
+
+    /** Einstellung „Bluetooth verwenden“ geändert: Suche beenden bzw. wieder aufnehmen. */
+    fun bluetoothUmschalten() {
+        if (!aktiv) return
+        if (bluetoothErlaubt) {
+            _status.value = _status.value.copy(zustand = Zustand.SUCHE)
+            suchen()
+        } else {
+            scanStopp()
+            try { gatt?.disconnect(); gatt?.close() } catch (_: Exception) {}
+            gatt = null
+            schlange.clear(); beschaeftigt = false
+            _status.value = _status.value.copy(zustand = Zustand.NUR_WLAN)
+            nachBluetoothAus()
+        }
+    }
+
     private fun suchen() {
         if (!aktiv || gatt != null) return
+        if (!bluetoothErlaubt) {
+            scanStopp()
+            _status.value = _status.value.copy(zustand = Zustand.NUR_WLAN)
+            return
+        }
         val a = adapter
         if (a == null || !a.isEnabled) {
             _status.value = _status.value.copy(zustand = Zustand.SUCHE)
@@ -277,7 +304,7 @@ abstract class BleGeraet(
                     g.close()
                     if (gatt == g) gatt = null
                     schlange.clear(); beschaeftigt = false
-                    _status.value = _status.value.copy(zustand = if (aktiv) Zustand.SUCHE else Zustand.AUS)
+                    _status.value = _status.value.copy(zustand = if (aktiv) sucheOderNurWlan() else Zustand.AUS)
                     nachBluetoothAus()
                     handler.postDelayed({ suchen() }, 2_000)
                 }

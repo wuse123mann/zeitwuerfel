@@ -158,6 +158,8 @@ object Buzzer : BleGeraet(
 
     override fun nachBluetoothAus() = BuzzerWlan.jetztVersuchen()
 
+    override val bluetoothErlaubt get() = einst.buzzerBluetooth
+
     /** WLAN nicht (mehr) erreichbar. */
     fun wlanWeg() {
         if (_status.value.ueberWlan) _status.value = _status.value.copy(ueberWlan = false)

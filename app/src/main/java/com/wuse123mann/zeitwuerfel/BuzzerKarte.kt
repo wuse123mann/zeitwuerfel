@@ -64,6 +64,7 @@ fun BuzzerKarte(einst: Einstellungen) {
     var ringUm by remember { mutableStateOf(einst.buzzerRingUmgekehrt) }
     var drehUm by remember { mutableStateOf(einst.buzzerDrehUmgekehrt) }
     var halb by remember { mutableStateOf(einst.buzzerHalbeRasten) }
+    var bluetooth by remember { mutableStateOf(einst.buzzerBluetooth) }
     var update by remember { mutableStateOf(false) }
     var updateAp by remember { mutableStateOf(false) }   // zweiter Schritt: mit dem Update-WLAN verbinden
     var laufendGanz by remember { mutableStateOf(einst.buzzerLaufendGanz) }
@@ -87,6 +88,15 @@ fun BuzzerKarte(einst: Einstellungen) {
             }
             if (status.zustand == Zustand.AUS) {
                 Button({ BuzzerService.starten(ctx) }) { Text("Verbindung starten") }
+            }
+            SchalterZeile(
+                "Bluetooth verwenden",
+                if (bluetooth) "Aus: Die App sucht nie mehr per Bluetooth und verbindet nur über WLAN."
+                else if (einst.buzzerIp == null) "Achtung: Der Buzzer war noch nie über WLAN erreichbar – zum Einrichten Bluetooth einschalten."
+                else "Nur WLAN. Zum Einrichten eines neuen Buzzers oder WLANs wieder einschalten.",
+                bluetooth, true,
+            ) {
+                bluetooth = it; einst.buzzerBluetooth = it; Buzzer.bluetoothUmschalten()
             }
             if (verbunden) {
                 val name = einst.seiten().getOrNull(status.seite)?.name ?: "nichts (gestoppt)"
