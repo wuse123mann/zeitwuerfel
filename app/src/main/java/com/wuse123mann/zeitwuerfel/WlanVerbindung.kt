@@ -41,6 +41,9 @@ object BuzzerWlan {
     @Volatile private var loestAuf = false
     @Volatile private var wlanNetz: Network? = null
     private var fehler = 0
+    /** Letzte erfolgreiche Antwort (elapsedRealtime); ohne Antwort seit [WEG_NACH_MS] gilt er als weg. */
+    @Volatile private var letzterKontakt = 0L
+    private const val WEG_NACH_MS = 9_000L
     @Volatile private var abgelehnt = false
     private val wecken = Channel<Unit>(Channel.CONFLATED)
 
@@ -143,7 +146,7 @@ object BuzzerWlan {
     suspend fun schleife() {
         while (true) {
             val ok = versuchen()
-            withTimeoutOrNull(if (ok) 4_000L else 10_000L) { wecken.receive() }
+            withTimeoutOrNull(if (ok) 4_000L else 6_000L) { wecken.receive() }
         }
     }
 
@@ -176,11 +179,13 @@ object BuzzerWlan {
                     else -> "Buzzer unter $ip nicht erreichbar"
                 },
             )
-            if (fehler >= 3) main.post { Buzzer.wlanWeg() }   // einzelne Aussetzer nicht gleich melden
+            // Eine Runde mit zwei Versuchen und keine Antwort seit 9 s: Buzzer ist weg (z. B. ausgesteckt)
+            if (android.os.SystemClock.elapsedRealtime() - letzterKontakt > WEG_NACH_MS) main.post { Buzzer.wlanWeg() }
             if (fehler % 6 == 0) sucheNeuStarten()           // ab und zu frisch im Netz suchen
             return false
         }
         fehler = 0
+        letzterKontakt = android.os.SystemClock.elapsedRealtime()
         _info.value = Info(ip.orEmpty(), imWlan, "")
         val j = json
         main.post { Buzzer.wlanDaten(j) }
@@ -217,8 +222,8 @@ object BuzzerWlan {
         val u = URL(url)
         // ausdrücklich übers WLAN, sonst nimmt Android evtl. das Mobilnetz
         val c = (wlanNetz?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
-        c.connectTimeout = 5000
-        c.readTimeout = 6000
+        c.connectTimeout = 3000
+        c.readTimeout = 4000
         c.useCaches = false
         c.setRequestProperty("Connection", "close")
         c.setRequestProperty("X-Token", einst.buzzerToken)
