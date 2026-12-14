@@ -74,6 +74,7 @@ jobs:
             Zeitbuzzer-*.apk
             zeitbuzzer-firmware-*.bin
             zeitbuzzer-gehaeuse-stl.zip
+          retention-days: 3
 
       - name: Release erstellen
         uses: softprops/action-gh-release@v2
