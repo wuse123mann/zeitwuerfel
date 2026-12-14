@@ -117,10 +117,11 @@ class BuzzerService : Service() {
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_STATUS)
-            .setSilent(alt)
             .setWhen(e.zeit * 1000)
             .setShowWhen(true)
         if (!e.pause) b.setUsesChronometer(true)
+        // still: als Gruppenmitglied ohne Ton (nur die – nie gezeigte – Zusammenfassung dürfte tönen)
+        if (alt) b.setGroup("buchung_still").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
         return b.build()
     }
 
