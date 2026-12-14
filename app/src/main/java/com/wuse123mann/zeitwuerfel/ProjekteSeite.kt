@@ -168,6 +168,22 @@ fun ProjekteSeite(einst: Einstellungen) {
             Text("  Projekt hinzufügen (${seiten.size}/${Einstellungen.MAX_PROJEKTE})")
         }
 
+        var melden by remember { mutableStateOf(einst.buchungMelden) }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                SchalterZeile(
+                    "Benachrichtigung bei Buchung",
+                    "Bei jedem Wechsel (Projekt, Pause, Beendet) eine Mitteilung – auch am Sperrbildschirm.",
+                    melden, true,
+                ) {
+                    melden = it
+                    einst.buchungMelden = it
+                    if (!it) BuzzerService.buchungAusblenden(ctx)
+                }
+            }
+        }
+
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text("Soll-Arbeitszeit pro Tag: ${dauerText(zielMin * 60L)}", style = MaterialTheme.typography.titleMedium)

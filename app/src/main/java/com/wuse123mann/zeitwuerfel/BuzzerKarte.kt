@@ -359,7 +359,7 @@ fun BuzzerKarte(einst: Einstellungen) {
 }
 
 @Composable
-private fun SchalterZeile(titel: String, hinweis: String, an: Boolean, enabled: Boolean, aendern: (Boolean) -> Unit) {
+internal fun SchalterZeile(titel: String, hinweis: String, an: Boolean, enabled: Boolean, aendern: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(titel)

@@ -56,6 +56,8 @@ wenn ein WLAN eingerichtet ist, zusätzlich per NTP aus dem Internet.
 Die App bleibt im Hintergrund verbunden (Benachrichtigung „Laufendes Projekt“) und startet nach einem
 Neustart des Handys von selbst.
 
+* **Benachrichtigung bei Buchung** (unter **Projekte**, abschaltbar): bei jedem Wechsel – Projekt,
+  Pause, Beendet – eine Mitteilung, auch am Sperrbildschirm; bei laufendem Projekt mit Stoppuhr.
 * **WLAN-Status** (unter **Buzzer**): zeigt, was der Buzzer gerade beim WLAN macht – verbunden mit
   Signal und IP, oder warum es nicht klappt (nicht gefunden, Passwort falsch?, Signal verloren) und
   welche gespeicherten WLANs er beim letzten Scan gesehen hat. „WLAN jetzt neu verbinden“ startet

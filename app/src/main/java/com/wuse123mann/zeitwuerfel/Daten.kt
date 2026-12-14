@@ -227,6 +227,11 @@ class Einstellungen(context: Context) {
         get() = p.getBoolean("buzzerDrehUm", false)
         set(v) = p.edit().putBoolean("buzzerDrehUm", v).apply()
 
+    /** Bei jeder Buchung (Projekt, Pause, Beendet) eine Benachrichtigung, auch am Sperrbildschirm. */
+    var buchungMelden: Boolean
+        get() = p.getBoolean("buchungMelden", true)
+        set(v) = p.edit().putBoolean("buchungMelden", v).apply()
+
     /** Buzzer auch per Bluetooth suchen/verbinden (aus = nur WLAN). */
     var buzzerBluetooth: Boolean
         get() = p.getBoolean("buzzerBt", true)
