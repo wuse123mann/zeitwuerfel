@@ -230,6 +230,23 @@ class Einstellungen(context: Context) {
         return true
     }
 
+    /** Alle Tätigkeiten ohne Gruppe löschen (das Stopp-Feld bleibt). Erfasste Zeiten bleiben im Verlauf. */
+    fun ohneGruppeLoeschen(): Int {
+        val gruppenAnzahl = gruppen().size
+        val ps = pauseSeite
+        val alle = seiten()
+        val bleiben = alle.indices.filter { it == ps || alle[it].gruppe in 0 until gruppenAnzahl }
+        if (bleiben.size < MIN_PROJEKTE) return 0
+        val e = p.edit()
+        bleiben.forEachIndexed { k, i ->
+            val s = alle[i]
+            e.putString("name$k", s.name).putInt("farbe$k", s.farbe).putInt("gruppe$k", s.gruppe)
+        }
+        for (k in bleiben.size until MAX_PROJEKTE) e.remove("name$k").remove("farbe$k").remove("gruppe$k")
+        e.putInt("anzahl", bleiben.size).putInt("pause", bleiben.indexOf(ps)).apply()
+        return alle.size - bleiben.size
+    }
+
     /** Das Projekt, das am Buzzer „Stopp“ bedeutet (zählt nicht). */
     var pauseSeite: Int
         get() = p.getInt("pause", 5).coerceIn(0, anzahl - 1)

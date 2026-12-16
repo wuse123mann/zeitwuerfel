@@ -62,6 +62,7 @@ fun ProjekteSeite(einst: Einstellungen) {
     val gruppen = remember { mutableStateListOf(*einst.gruppen().toTypedArray()) }
     var gruppeLoeschen by remember { mutableStateOf<Int?>(null) }
     var vorlage by remember { mutableStateOf(false) }
+    var ohneGruppeWeg by remember { mutableStateOf(false) }
     fun neuLaden() {
         seiten.clear(); seiten.addAll(einst.seiten())
         gruppen.clear(); gruppen.addAll(einst.gruppen())
@@ -148,11 +149,16 @@ fun ProjekteSeite(einst: Einstellungen) {
         // ------------------------------------------------ Tätigkeiten, nach Gruppen
         (gruppen.indices.toList() + (-1)).forEach { g ->
             val hier = seiten.indices.filter { if (g >= 0) seiten[it].gruppe == g else seiten[it].gruppe !in gruppen.indices }
-            if (g >= 0 || hier.isNotEmpty()) Text(
-                if (g >= 0) gruppen[g].name else if (gruppen.isEmpty()) "Projekte" else "Ohne Gruppe",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            if (g >= 0 || hier.isNotEmpty()) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (g >= 0) gruppen[g].name else if (gruppen.isEmpty()) "Projekte" else "Ohne Gruppe",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (g < 0 && gruppen.isNotEmpty() && hier.any { it != pause }) TextButton({ ohneGruppeWeg = true }) {
+                    Text("Alle löschen")
+                }
+            }
             hier.forEach { i ->
                 val s = seiten[i]
                 var offen by remember(i) { mutableStateOf(false) }
@@ -172,6 +178,9 @@ fun ProjekteSeite(einst: Einstellungen) {
                                 }
                             }, enabled = buzzer.erreichbar) {
                                 Icon(Icons.Outlined.Lightbulb, "Am Buzzer zeigen")
+                            }
+                            if (pause != i && seiten.size > Einstellungen.MIN_PROJEKTE) IconButton({ loeschen = i }) {
+                                Icon(Icons.Outlined.Delete, "Löschen")
                             }
                         }
                         if (offen) {
@@ -234,9 +243,7 @@ fun ProjekteSeite(einst: Einstellungen) {
                                     RadioButton(pause == i, null)
                                     Text("Stopp-Feld (zählt nicht)", style = MaterialTheme.typography.bodySmall)
                                 }
-                                if (seiten.size > Einstellungen.MIN_PROJEKTE) IconButton({ loeschen = i }) {
-                                    Icon(Icons.Outlined.Delete, "Löschen")
-                                }
+
                             }
                         }
                     }
@@ -317,6 +324,26 @@ fun ProjekteSeite(einst: Einstellungen) {
         )
     }
 
+    if (ohneGruppeWeg) {
+        val anzahl = seiten.indices.count { it != pause && seiten[it].gruppe !in gruppen.indices }
+        AlertDialog(
+            onDismissRequest = { ohneGruppeWeg = false },
+            title = { Text("$anzahl Tätigkeiten ohne Gruppe löschen?") },
+            text = { Text("Sie verschwinden vom Buzzer; das Stopp-Feld bleibt. Bereits erfasste Zeiten bleiben im Verlauf.") },
+            confirmButton = {
+                TextButton({
+                    if (einst.ohneGruppeLoeschen() > 0) {
+                        neuLaden()
+                        Buzzer.einstellungenSenden()
+                        Buzzer.aktuellSenden()
+                    }
+                    ohneGruppeWeg = false
+                }) { Text("Löschen") }
+            },
+            dismissButton = { TextButton({ ohneGruppeWeg = false }) { Text("Abbrechen") } },
+        )
+    }
+
     if (vorlage) AlertDialog(
         onDismissRequest = { vorlage = false },
         title = { Text("Vorlage übernehmen?") },
@@ -349,10 +376,8 @@ fun ProjekteSeite(einst: Einstellungen) {
             confirmButton = {
                 TextButton({
                     if (einst.projektLoeschen(i)) {
-                        seiten.clear()
-                        seiten.addAll(einst.seiten())
-                        pause = einst.pauseSeite
-                        projekteSenden()
+                        neuLaden()
+                        Buzzer.einstellungenSenden()
                         Buzzer.namenSenden()
                         Buzzer.aktuellSenden()
                     }
