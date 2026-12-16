@@ -40,6 +40,8 @@ object BuzzerWlan {
     private var sucht = false
     @Volatile private var loestAuf = false
     @Volatile private var wlanNetz: Network? = null
+    /** Das WLAN des Handys (für Anfragen an den Buzzer, z. B. das Firmware-Update). */
+    val wlanNetzwerk: Network? get() = wlanNetz
     private var fehler = 0
     /** Letzte erfolgreiche Antwort (elapsedRealtime); ohne Antwort seit [WEG_NACH_MS] gilt er als weg. */
     @Volatile private var letzterKontakt = 0L

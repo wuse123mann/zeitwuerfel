@@ -70,7 +70,7 @@ die Tätigkeiten (CSV mit eigenen Spalten „Gruppe“ und „Tätigkeit“). Bi
 * **Projekte**: ganz unten **Wochenbericht per Mail**: Empfänger („An“) eingeben und *Speichern*, dazu die **Mail-App** (z. B. FairEmail;
   „Jedes Mal fragen“ zeigt stattdessen die Auswahl von Android)
 * **Projekte**: 2 bis 12 Projekte mit Namen und Farbe (hinzufügen, löschen), Stopp-Feld, Tagesziel
-* **Buzzer**: Verbindung, Helligkeit, Ring-Anzeige (ganzer Ring oder Abschnitt), Ring bei Stopp (aus, Farbe, Effekte), Ring ausrichten, WLAN einrichten, Firmware-Update per WLAN
+* **Buzzer**: Verbindung, Helligkeit, Ring-Anzeige (ganzer Ring oder Abschnitt), Ring bei Stopp (aus, Farbe, Effekte), Ring ausrichten, WLAN einrichten, Firmware-Update
 
 Die App bleibt im Hintergrund verbunden (Benachrichtigung „Laufendes Projekt“) und startet nach einem
 Neustart des Handys von selbst.
@@ -188,9 +188,14 @@ Nach dem Einschalten läuft einmal ein Farbkreis um den Ring, das Display zeigt 
 esptool-js `zeitbuzzer-firmware-usb-update.bin` an Adresse **0xe000** flashen. Projekte, Farben,
 WLANs und noch nicht abgeholte Zeiten bleiben erhalten. (`…-komplett.bin` an 0x0 löscht dagegen alles.)
 
-Später geht's ohne Aufschrauben: App → Buzzer → *Firmware-Update per WLAN*. Der Buzzer
-öffnet das WLAN „Zeitbuzzer-Update“ (Passwort `zeitbuzzer`) und blinkt blau. Dann im Browser
-http://192.168.4.1 öffnen und `zeitbuzzer-firmware-update.bin` hochladen.
+Später geht's ohne Aufschrauben: App → Buzzer → *Firmware-Update* →
+* **Neueste Firmware einspielen**: Die App lädt `zeitbuzzer-firmware-update.bin` aus dem letzten
+  GitHub-Release und spielt sie mit Fortschrittsanzeige ein. Ist der Buzzer in deinem WLAN, geht es
+  darüber; sonst verbindet sich die App selbst mit seinem WLAN „Zeitbuzzer-Update“ (Android fragt
+  einmal nach). Der Buzzer blinkt dabei blau und startet danach neu.
+* **Datei wählen**: eine `.bin` vom Handy einspielen (z. B. eine ältere Version).
+* **Im Browser**: wie bisher – der Buzzer öffnet die Update-Seite (im eigenen WLAN unter seiner IP,
+  sonst WLAN „Zeitbuzzer-Update“, Passwort `zeitbuzzer`, http://192.168.4.1), dort die Datei hochladen.
 
 ## In Betrieb nehmen
 
@@ -216,8 +221,8 @@ Was es bringt:
 * **Uhrzeit ohne Handy**: Der Buzzer holt sich die Zeit per NTP. Ohne WLAN kennt er sie nach dem
   Abstecken erst wieder, wenn sich das Handy verbindet. Bis dahin zählt er ab dem Einschalten und
   rechnet beim Verbinden um.
-* **Updates im eigenen WLAN**: *Firmware-Update per WLAN* öffnet die Update-Seite unter der IP des
-  Buzzers (steht auch am Display), statt eines eigenen Update-WLANs.
+* **Updates im eigenen WLAN**: *Firmware-Update* spielt direkt über dein WLAN ein (bzw. öffnet die
+  Update-Seite unter der IP des Buzzers), statt über ein eigenes Update-WLAN.
 
 * **Abgleich ohne Bluetooth**: Ist das Handy im selben WLAN, holt die App die Wechsel auch über WLAN
   ab und schickt Einstellungen hin (Anzeige „Verbunden über WLAN“). Der Buzzer ist dort als

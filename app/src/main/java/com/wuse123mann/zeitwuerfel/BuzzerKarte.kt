@@ -65,6 +65,21 @@ fun BuzzerKarte(einst: Einstellungen) {
     var halb by remember { mutableStateOf(einst.buzzerHalbeRasten) }
     var bluetooth by remember { mutableStateOf(einst.buzzerBluetooth) }
     var update by remember { mutableStateOf(false) }
+    val fw by FirmwareUpdate.stand.collectAsState()
+    val dateiWaehlen = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) FirmwareUpdate.dateiEinspielen(ctx, uri) }
+    // Ohne WLAN verbindet sich die App mit dem Update-WLAN des Buzzers – dafür „Geräte in der Nähe“ (WLAN)
+    var nachErlaubnis by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val wlanErlaubnis = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { nachErlaubnis?.invoke(); nachErlaubnis = null }
+    fun mitErlaubnis(los: () -> Unit) {
+        val imWlan = status.wlan == 2 && status.ip.isNotEmpty()
+        if (imWlan || ctx.checkSelfPermission(android.Manifest.permission.NEARBY_WIFI_DEVICES) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) los()
+        else { nachErlaubnis = los; wlanErlaubnis.launch(android.Manifest.permission.NEARBY_WIFI_DEVICES) }
+    }
     var updateAp by remember { mutableStateOf(false) }   // zweiter Schritt: mit dem Update-WLAN verbinden
     var laufendGanz by remember { mutableStateOf(einst.buzzerLaufendGanz) }
     var auswahlGanz by remember { mutableStateOf(einst.buzzerAuswahlGanz) }
@@ -289,25 +304,57 @@ fun BuzzerKarte(einst: Einstellungen) {
             ) { Text("WLAN hinzufügen") }
 
             HorizontalDivider()
-            OutlinedButton({ update = true }, Modifier.fillMaxWidth(), enabled = verbunden) { Text("Firmware-Update per WLAN") }
+            OutlinedButton({ FirmwareUpdate.zuruecksetzen(); update = true }, Modifier.fillMaxWidth(), enabled = verbunden || fw.aktiv) {
+                Text("Firmware-Update")
+            }
+            if (fw.aktiv || fw.fertig || fw.fehler != null) Card(
+                colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        fw.fehler?.let { "Update fehlgeschlagen: $it" } ?: fw.schritt,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (fw.fehler != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (fw.aktiv) {
+                        if (fw.fortschritt >= 0f) androidx.compose.material3.LinearProgressIndicator(
+                            progress = { fw.fortschritt }, modifier = Modifier.fillMaxWidth(),
+                        ) else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                    } else TextButton({ FirmwareUpdate.zuruecksetzen() }) { Text("OK") }
+                }
+            }
             OutlinedButton({ Buzzer.neuSuchen() }, Modifier.fillMaxWidth()) { Text("Anderen Buzzer suchen") }
         }
     }
 
     if (update) AlertDialog(
         onDismissRequest = { update = false },
-        title = { Text("Buzzer-Update") },
+        title = { Text("Firmware-Update") },
         text = {
-            Text(
-                if (status.wlan == 2 && status.ip.isNotEmpty())
-                    "Der Buzzer startet für 10 Minuten den Update-Modus und blinkt blau. Nach „Starten“ " +
-                        "öffnet sich gleich der Browser mit http://${status.ip} – dort die Datei " +
-                        "zeitbuzzer-firmware-update.bin aus dem GitHub-Release hochladen."
-                else
-                    "Der Buzzer öffnet für 10 Minuten das WLAN „Zeitbuzzer-Update“ (Passwort: zeitbuzzer) " +
-                        "und blinkt blau. Nach „Starten“ verbindest du dich damit, dann öffnet die App " +
-                        "http://192.168.4.1 – dort die Datei zeitbuzzer-firmware-update.bin hochladen."
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Jetzt: Firmware ${status.firmware.ifEmpty { "?" }}. " +
+                        if (status.wlan == 2 && status.ip.isNotEmpty())
+                            "Die App spielt die Firmware über dein WLAN ein (Buzzer ${status.ip}); der Buzzer blinkt dabei blau und startet danach neu."
+                        else
+                            "Der Buzzer ist in keinem WLAN: Die App verbindet sich kurz selbst mit seinem WLAN „Zeitbuzzer-Update“ – " +
+                                "Android fragt dabei einmal nach, bitte bestätigen."
+                )
+                Button({
+                    update = false
+                    mitErlaubnis { FirmwareUpdate.neuesteEinspielen(ctx) }
+                }, Modifier.fillMaxWidth()) { Text("Neueste Firmware einspielen") }
+                OutlinedButton({
+                    update = false
+                    mitErlaubnis { dateiWaehlen.launch(arrayOf("application/octet-stream", "*/*")) }
+                }, Modifier.fillMaxWidth()) { Text("Datei wählen (.bin) …") }
+                Text(
+                    "Oder wie bisher über den Browser:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         },
         confirmButton = {
             TextButton({
@@ -321,7 +368,7 @@ fun BuzzerKarte(einst: Einstellungen) {
                 } else {
                     updateAp = true
                 }
-            }) { Text("Starten") }
+            }) { Text("Im Browser") }
         },
         dismissButton = { TextButton({ update = false }) { Text("Abbrechen") } },
     )
