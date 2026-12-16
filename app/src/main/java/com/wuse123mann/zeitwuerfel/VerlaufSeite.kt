@@ -184,14 +184,21 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(4.dp))
-                        bericht.forEach { z ->
-                            SummenZeile(z.name, z.farbe, z.summe, bericht.first().summe)
-                            Text(
-                                tageText(z, montag),
-                                Modifier.padding(start = 22.dp, bottom = 6.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        val gruppiert = nachGruppen(bericht)
+                        gruppiert.forEach { (gruppe, zeilen) ->
+                            if (gruppe.isNotEmpty()) Row(Modifier.padding(top = 8.dp, bottom = 2.dp)) {
+                                Text(gruppe, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                                Text(dauerText(zeilen.sumOf { it.summe }), fontWeight = FontWeight.Bold)
+                            }
+                            zeilen.forEach { z ->
+                                SummenZeile(teileName(z.name).second, z.farbe, z.summe, bericht.maxOf { it.summe })
+                                Text(
+                                    tageText(z, montag),
+                                    Modifier.padding(start = 22.dp, bottom = 6.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -323,7 +330,7 @@ fun VerlaufSeite(db: Datenbank, einst: Einstellungen) {
 internal fun projektVon(einst: Einstellungen, seite: Int): Triple<String, Int, Boolean> {
     val s = einst.seiten().let { it.getOrNull(seite) ?: it.first() }
     val pause = seite == einst.pauseSeite
-    return Triple(if (pause) "Pause" else s.name, s.farbe, pause)
+    return Triple(einst.buchungsName(seite), s.farbe, pause)
 }
 
 @Composable
@@ -400,11 +407,15 @@ private fun berichtText(bericht: List<Wochenzeile>, montag: LocalDate, gesamt: L
     val kw = montag.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
     val datum = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     val sb = StringBuilder("Zeiten KW $kw (${montag.format(datum)} – ${montag.plusDays(6).format(datum)})\n\n")
-    for (z in bericht) {
-        sb.append("${z.name}: ${dauerText(z.summe)}")
-        val tage = tageText(z, montag)
-        if (tage.isNotEmpty()) sb.append(" ($tage)")
-        sb.append("\n")
+    for ((gruppe, zeilen) in nachGruppen(bericht)) {
+        if (gruppe.isNotEmpty()) sb.append("$gruppe: ${dauerText(zeilen.sumOf { it.summe })}\n")
+        for (z in zeilen) {
+            sb.append(if (gruppe.isNotEmpty()) "  ${teileName(z.name).second}" else z.name)
+            sb.append(": ${dauerText(z.summe)}")
+            val tage = tageText(z, montag)
+            if (tage.isNotEmpty()) sb.append(" ($tage)")
+            sb.append("\n")
+        }
     }
     sb.append("\nGesamt: ${dauerText(gesamt)}\n")
     return sb.toString()
@@ -474,20 +485,25 @@ private fun csvDatei(ctx: Context, db: Datenbank, montag: LocalDate): File {
     val zone = ZoneId.systemDefault()
     val datum = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     fun stunden(s: Long) = String.format(Locale.GERMAN, "%.2f", s / 3600.0)
-    val sb = StringBuilder("﻿Datum;Projekt;Start;Ende;Dauer (h)\n")
+    val sb = StringBuilder("﻿Datum;Gruppe;Tätigkeit;Start;Ende;Dauer (h)\n")
     for (a in abschnitte) {
         val d = LocalDateTime.ofInstant(Instant.ofEpochSecond(a.start), zone).toLocalDate()
-        sb.append("${d.format(datum)};${a.ereignis.projekt};${uhrzeit(a.start)};${uhrzeit(a.ende)};${stunden(a.dauer)}\n")
+        val (g, t) = teileName(a.ereignis.projekt)
+        sb.append("${d.format(datum)};$g;$t;${uhrzeit(a.start)};${uhrzeit(a.ende)};${stunden(a.dauer)}\n")
     }
     val bericht = wochenbericht(abschnitte, montag)
+    fun tage(werte: LongArray) = werte.joinToString(";") { if (it > 0) stunden(it) else "" }
     sb.append("\nWochenbericht (h)\n")
-    sb.append("Projekt;" + (0..6).joinToString(";") { "${wochentage[it]} ${montag.plusDays(it.toLong()).format(DateTimeFormatter.ofPattern("dd.MM."))}" } + ";Summe\n")
-    for (z in bericht) {
-        sb.append(z.name + ";" + z.proTag.joinToString(";") { if (it > 0) stunden(it) else "" } + ";" + stunden(z.summe) + "\n")
+    sb.append("Gruppe;Tätigkeit;" + (0..6).joinToString(";") { "${wochentage[it]} ${montag.plusDays(it.toLong()).format(DateTimeFormatter.ofPattern("dd.MM."))}" } + ";Summe\n")
+    for ((gruppe, zeilen) in nachGruppen(bericht)) {
+        for (z in zeilen) sb.append("$gruppe;${teileName(z.name).second};" + tage(z.proTag) + ";" + stunden(z.summe) + "\n")
+        if (gruppe.isNotEmpty()) {
+            val summe = LongArray(7) { d -> zeilen.sumOf { it.proTag[d] } }
+            sb.append("$gruppe;Summe Gruppe;" + tage(summe) + ";" + stunden(zeilen.sumOf { it.summe }) + "\n")
+        }
     }
     val tagesSummen = LongArray(7) { d -> bericht.sumOf { it.proTag[d] } }
-    sb.append("Gesamt;" + tagesSummen.joinToString(";") { if (it > 0) stunden(it) else "" } + ";" +
-        stunden(abschnitte.sumOf { it.dauer }) + "\n")
+    sb.append("Gesamt;;" + tage(tagesSummen) + ";" + stunden(abschnitte.sumOf { it.dauer }) + "\n")
 
     val kw = montag.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
     val ordner = File(ctx.cacheDir, "export").apply { mkdirs() }

@@ -59,6 +59,14 @@ fun ProjekteSeite(einst: Einstellungen) {
     val scope = rememberCoroutineScope()
     val buzzer by Buzzer.status.collectAsState()
     var loeschen by remember { mutableStateOf<Int?>(null) }
+    val gruppen = remember { mutableStateListOf(*einst.gruppen().toTypedArray()) }
+    var gruppeLoeschen by remember { mutableStateOf<Int?>(null) }
+    var vorlage by remember { mutableStateOf(false) }
+    fun neuLaden() {
+        seiten.clear(); seiten.addAll(einst.seiten())
+        gruppen.clear(); gruppen.addAll(einst.gruppen())
+        pause = einst.pauseSeite
+    }
     // Live-Vorschau am Ring beim Farbton-Regler (gedrosselt), danach Abschnitt wieder ausblenden
     val vorschau = remember { object { var zuletzt = 0L; var ausblenden: kotlinx.coroutines.Job? = null } }
     fun farbeVorschau(i: Int, fertig: Boolean) {
@@ -79,93 +87,177 @@ fun ProjekteSeite(einst: Einstellungen) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            "Bis zu ${Einstellungen.MAX_PROJEKTE} Projekte: Am Buzzer teilen sie sich die 24 LEDs des Lichtrings " +
-                "(Projekt 1 beginnt oben), das Display zeigt beim Drehen den Namen. Mit der Glühbirne leuchtet " +
-                "der Abschnitt am Buzzer auf. Gelöschte Projekte bleiben im Verlauf erhalten.",
+            "Mit Gruppen hat der Buzzer zwei Ebenen: Drehen wählt die Gruppe, Drücken öffnet ihre Tätigkeiten, " +
+                "Drehen wählt die Tätigkeit, Drücken bucht. Auf Gruppen wird nie gebucht. Ohne Gruppen gibt es " +
+                "eine Ebene wie bisher. Gelöschte Einträge bleiben im Verlauf erhalten.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        seiten.forEachIndexed { i, s ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+
+        // ------------------------------------------------ Gruppen
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Gruppen (obere Ebene)", style = MaterialTheme.typography.titleMedium)
+                if (gruppen.isEmpty()) Text(
+                    "Keine Gruppen – der Buzzer hat eine Ebene.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                gruppen.forEachIndexed { g, gr ->
+                    var offen by remember(g) { mutableStateOf(false) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Projekt ${i + 1}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        if (seiten.size > Einstellungen.MIN_PROJEKTE) IconButton({ loeschen = i }) {
-                            Icon(Icons.Outlined.Delete, "Projekt löschen")
-                        }
-                        IconButton({
-                            scope.launch {
-                                Buzzer.befehl(Buzzer.CMD_SHOW_FACE, i)
-                                delay(4000)
-                                Buzzer.befehl(Buzzer.CMD_SHOW_FACE, 0xFF)
-                            }
-                        }, enabled = buzzer.erreichbar) {
-                            Icon(Icons.Outlined.Lightbulb, "Abschnitt am Buzzer zeigen")
-                        }
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(Color(gr.farbe)).clickable { offen = !offen })
+                        OutlinedTextField(
+                            value = gr.name,
+                            onValueChange = {
+                                gruppen[g] = gr.copy(name = it)
+                                einst.speichereGruppe(g, gruppen[g])
+                                Buzzer.gruppenSpaeterSenden()
+                            },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).padding(start = 12.dp),
+                        )
+                        IconButton({ gruppeLoeschen = g }) { Icon(Icons.Outlined.Delete, "Gruppe löschen") }
                     }
-                    OutlinedTextField(
-                        value = s.name,
-                        onValueChange = {
-                            seiten[i] = s.copy(name = it)
-                            einst.speichereSeite(i, seiten[i])
-                            Buzzer.namenSpaeterSenden()
-                        },
-                        label = { Text("Projektname") },
-                        singleLine = true,
-                        enabled = pause != i,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (offen) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Farben.auswahl.forEach { f ->
                             Box(
-                                Modifier.size(32.dp).clip(CircleShape).background(Color(f))
-                                    .then(
-                                        if (f == s.farbe) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                        else Modifier
-                                    )
+                                Modifier.size(28.dp).clip(CircleShape).background(Color(f))
+                                    .then(if (f == gr.farbe) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
                                     .clickable {
-                                        seiten[i] = s.copy(farbe = f)
-                                        einst.speichereSeite(i, seiten[i])
-                                        projekteSenden()
+                                        gruppen[g] = gr.copy(farbe = f)
+                                        einst.speichereGruppe(g, gruppen[g])
+                                        Buzzer.gruppenSenden()
                                     }
                             )
                         }
                     }
-                    if (pause != i) FarbtonRegler(
-                        s.farbe,
-                        aendern = { f ->
-                            seiten[i] = seiten[i].copy(farbe = f)
-                            einst.speichereSeite(i, seiten[i])
-                            farbeVorschau(i, false)
-                        },
-                        fertig = { farbeVorschau(i, true) },
-                        ringAn = buzzer.erreichbar,
-                    )
-                    Row(
-                        Modifier.clickable {
-                            pause = i; einst.pauseSeite = i; projekteSenden()
-                        },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(pause == i, null)
-                        Text("Stopp-Feld (zählt nicht, Auswählen und Drücken stoppt)")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (gruppen.size < Einstellungen.MAX_GRUPPEN) OutlinedButton({
+                        if (einst.gruppeHinzufuegen()) { neuLaden(); Buzzer.gruppenSenden() }
+                    }) {
+                        Icon(Icons.Outlined.Add, null)
+                        Text(" Gruppe")
                     }
+                    OutlinedButton({ vorlage = true }) { Text("Vorlage übernehmen") }
                 }
             }
         }
 
-        if (seiten.size < Einstellungen.MAX_PROJEKTE) OutlinedButton(
-            {
-                if (einst.projektHinzufuegen()) {
-                    seiten.add(einst.seiten().last())
-                    projekteSenden()
-                    Buzzer.namenSenden()
+        // ------------------------------------------------ Tätigkeiten, nach Gruppen
+        (gruppen.indices.toList() + (-1)).forEach { g ->
+            val hier = seiten.indices.filter { if (g >= 0) seiten[it].gruppe == g else seiten[it].gruppe !in gruppen.indices }
+            if (g >= 0 || hier.isNotEmpty()) Text(
+                if (g >= 0) gruppen[g].name else if (gruppen.isEmpty()) "Projekte" else "Ohne Gruppe",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            hier.forEach { i ->
+                val s = seiten[i]
+                var offen by remember(i) { mutableStateOf(false) }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable { offen = !offen }, verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(16.dp).clip(CircleShape).background(Color(s.farbe)))
+                            Text(
+                                if (pause == i) "${s.name}  (Stopp-Feld)" else s.name,
+                                Modifier.weight(1f).padding(start = 12.dp),
+                            )
+                            IconButton({
+                                scope.launch {
+                                    Buzzer.befehl(Buzzer.CMD_SHOW_FACE, i)
+                                    delay(4000)
+                                    Buzzer.befehl(Buzzer.CMD_SHOW_FACE, 0xFF)
+                                }
+                            }, enabled = buzzer.erreichbar) {
+                                Icon(Icons.Outlined.Lightbulb, "Am Buzzer zeigen")
+                            }
+                        }
+                        if (offen) {
+                            OutlinedTextField(
+                                value = s.name,
+                                onValueChange = {
+                                    seiten[i] = s.copy(name = it)
+                                    einst.speichereSeite(i, seiten[i])
+                                    Buzzer.namenSpaeterSenden()
+                                },
+                                label = { Text("Name") },
+                                singleLine = true,
+                                enabled = pause != i,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (gruppen.isNotEmpty() && pause != i) {
+                                Text("Gruppe", style = MaterialTheme.typography.bodySmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    (gruppen.indices.toList() + (-1)).forEach { k ->
+                                        androidx.compose.material3.FilterChip(
+                                            selected = if (k >= 0) s.gruppe == k else s.gruppe !in gruppen.indices,
+                                            onClick = {
+                                                seiten[i] = s.copy(gruppe = k)
+                                                einst.speichereSeite(i, seiten[i])
+                                                Buzzer.gruppenSenden()
+                                            },
+                                            label = { Text(if (k >= 0) gruppen[k].name else "keine") },
+                                        )
+                                    }
+                                }
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Farben.auswahl.forEach { f ->
+                                    Box(
+                                        Modifier.size(32.dp).clip(CircleShape).background(Color(f))
+                                            .then(if (f == s.farbe) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                                            .clickable {
+                                                seiten[i] = s.copy(farbe = f)
+                                                einst.speichereSeite(i, seiten[i])
+                                                projekteSenden()
+                                            }
+                                    )
+                                }
+                            }
+                            if (pause != i) FarbtonRegler(
+                                s.farbe,
+                                aendern = { f ->
+                                    seiten[i] = seiten[i].copy(farbe = f)
+                                    einst.speichereSeite(i, seiten[i])
+                                    farbeVorschau(i, false)
+                                },
+                                fertig = { farbeVorschau(i, true) },
+                                ringAn = buzzer.erreichbar,
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    Modifier.weight(1f).clickable { pause = i; einst.pauseSeite = i; projekteSenden() },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    RadioButton(pause == i, null)
+                                    Text("Stopp-Feld (zählt nicht)", style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (seiten.size > Einstellungen.MIN_PROJEKTE) IconButton({ loeschen = i }) {
+                                    Icon(Icons.Outlined.Delete, "Löschen")
+                                }
+                            }
+                        }
+                    }
                 }
-            },
-            Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Outlined.Add, null)
-            Text("  Projekt hinzufügen (${seiten.size}/${Einstellungen.MAX_PROJEKTE})")
+            }
+            if (seiten.size < Einstellungen.MAX_PROJEKTE && (g >= 0 || gruppen.isEmpty())) OutlinedButton(
+                {
+                    if (einst.projektHinzufuegen(g)) {
+                        neuLaden()
+                        projekteSenden()
+                        Buzzer.namenSenden()
+                    }
+                },
+                Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Outlined.Add, null)
+                Text(
+                    (if (g >= 0) "  Tätigkeit in „${gruppen[g].name}“" else "  Projekt hinzufügen") +
+                        " (${seiten.size}/${Einstellungen.MAX_PROJEKTE})"
+                )
+            }
         }
 
         var melden by remember { mutableStateOf(einst.buchungMelden) }
@@ -207,6 +299,47 @@ fun ProjekteSeite(einst: Einstellungen) {
 
         MailKarte(einst)
     }
+
+    gruppeLoeschen?.let { g ->
+        AlertDialog(
+            onDismissRequest = { gruppeLoeschen = null },
+            title = { Text("Gruppe „${gruppen.getOrNull(g)?.name}“ löschen?") },
+            text = { Text("Ihre Tätigkeiten bleiben erhalten, nur ohne Gruppe.") },
+            confirmButton = {
+                TextButton({
+                    einst.gruppeLoeschen(g)
+                    neuLaden()
+                    Buzzer.gruppenSenden()
+                    gruppeLoeschen = null
+                }) { Text("Löschen") }
+            },
+            dismissButton = { TextButton({ gruppeLoeschen = null }) { Text("Abbrechen") } },
+        )
+    }
+
+    if (vorlage) AlertDialog(
+        onDismissRequest = { vorlage = false },
+        title = { Text("Vorlage übernehmen?") },
+        text = {
+            Text(
+                "Legt 4 Gruppen mit 15 Tätigkeiten an: Allgemeines (Allgemeine Tätigkeiten, Regeltermine, " +
+                    "Asset und Lagerverwaltung, Patchmanagement), Support (Allgemein, Hardware, virtuell, Software), " +
+                    "Shared Service (JSD, Zagreb, Atlassian), Projekte (Allgemein, Softwarepaketierung (AAS-OP-IT), " +
+                    "Hardwaretausch, Inventur) und das Stopp-Feld. Die bisherigen Projekte am Buzzer werden ersetzt; " +
+                    "erfasste Zeiten bleiben im Verlauf."
+            )
+        },
+        confirmButton = {
+            TextButton({
+                einst.vorlageUebernehmen()
+                neuLaden()
+                Buzzer.einstellungenSenden()
+                Buzzer.aktuellSenden()
+                vorlage = false
+            }) { Text("Übernehmen") }
+        },
+        dismissButton = { TextButton({ vorlage = false }) { Text("Abbrechen") } },
+    )
 
     loeschen?.let { i ->
         AlertDialog(

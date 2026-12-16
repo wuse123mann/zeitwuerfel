@@ -34,6 +34,9 @@ object Buzzer : BleGeraet(
     const val CMD_TOKEN = 0x14
     const val CMD_SAETTIGUNG = 0x15
     const val CMD_WLAN_NEU = 0x16
+    const val CMD_GRUPPEN = 0x17
+    const val CMD_GRUPPENAME = 0x18
+    const val CMD_ZUORDNUNG = 0x19
     const val MAX_WLANS = 5
     private val chWlans = UUID.fromString("7a3e1006-2f5d-4c1b-9b0e-5a7c3e9d0001")
     private val chWlanStatus = UUID.fromString("7a3e1007-2f5d-4c1b-9b0e-5a7c3e9d0001")
@@ -120,11 +123,9 @@ object Buzzer : BleGeraet(
             projekt == STOPP ->
                 db.einfuegen(zeit, p, if (art == ART_BEENDET) BEENDET else "Pause", seiten[p].farbe, true)
             projekt in seiten.indices && art == ART_KORREKTUR ->
-                db.korrigieren(zeit, projekt, if (projekt == p) "Pause" else seiten[projekt].name,
-                    seiten[projekt].farbe, projekt == p)
+                db.korrigieren(zeit, projekt, einst.buchungsName(projekt), seiten[projekt].farbe, projekt == p)
             projekt in seiten.indices ->
-                db.einfuegen(zeit, projekt, if (projekt == p) "Pause" else seiten[projekt].name,
-                    seiten[projekt].farbe, projekt == p)
+                db.einfuegen(zeit, projekt, einst.buchungsName(projekt), seiten[projekt].farbe, projekt == p)
         }
     }
 
@@ -187,6 +188,28 @@ object Buzzer : BleGeraet(
         befehl(CMD_LIGHT, einst.buzzerHelligkeit)
         befehl(CMD_SAETTIGUNG, einst.buzzerSaettigung.coerceIn(0, 100))
         namenSenden()
+        gruppenSenden()
+    }
+
+    /** Zwei Ebenen: Gruppen (Farbe, Name) und welche Tätigkeit in welcher Gruppe ist. Keine Gruppen = eine Ebene. */
+    fun gruppenSenden() {
+        if (!bereit || !verbunden) return
+        val gruppen = einst.gruppen()
+        val seiten = einst.seiten()
+        fun rgb(f: Int) = byteArrayOf(((f shr 16) and 0xFF).toByte(), ((f shr 8) and 0xFF).toByte(), (f and 0xFF).toByte())
+        gruppen.forEachIndexed { i, g ->
+            var n = g.name.trim()
+            while (n.toByteArray(Charsets.UTF_8).size > MAX_NAME) n = n.dropLast(1)
+            schreiben(byteArrayOf(CMD_GRUPPENAME.toByte(), i.toByte()) + n.toByteArray(Charsets.UTF_8))
+        }
+        val pause = einst.pauseSeite
+        schreiben(byteArrayOf(CMD_ZUORDNUNG.toByte(), seiten.size.toByte()) +
+            ByteArray(seiten.size) { i ->
+                val g = seiten[i].gruppe
+                if (i == pause || g !in gruppen.indices) 0xFF.toByte() else g.toByte()
+            })
+        schreiben(byteArrayOf(CMD_GRUPPEN.toByte(), gruppen.size.toByte()) +
+            gruppen.fold(ByteArray(0)) { a, g -> a + rgb(g.farbe) })
     }
 
     /** Nur die Projektfarben schicken (für die Live-Vorschau beim Farbton-Regler). */
@@ -197,6 +220,13 @@ object Buzzer : BleGeraet(
             seiten.fold(ByteArray(0)) { a, s ->
                 a + byteArrayOf(((s.farbe shr 16) and 0xFF).toByte(), ((s.farbe shr 8) and 0xFF).toByte(), (s.farbe and 0xFF).toByte())
             })
+    }
+
+    private val gruppenSpaeter = Runnable { gruppenSenden() }
+    /** Beim Tippen von Gruppennamen erst nach einer kurzen Pause schicken. */
+    fun gruppenSpaeterSenden() {
+        handler.removeCallbacks(gruppenSpaeter)
+        handler.postDelayed(gruppenSpaeter, 1_000)
     }
 
     /** Projektnamen fürs Display (UTF-8, auf 32 Byte gekürzt). */

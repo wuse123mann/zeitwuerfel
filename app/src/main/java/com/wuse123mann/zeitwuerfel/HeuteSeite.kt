@@ -118,18 +118,31 @@ fun HeuteSeite(db: Datenbank, einst: Einstellungen) {
             }
         }
         val seiten = einst.seiten()
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            seiten.forEachIndexed { i, s ->
-                if (i == einst.pauseSeite) return@forEachIndexed
-                val aktiv = laeuft && letztes!!.seite == i
-                FilterChip(
-                    selected = aktiv,
-                    onClick = { if (!aktiv) umschalten(i) },
-                    label = { Text(s.name) },
-                    leadingIcon = {
-                        Spacer(Modifier.size(12.dp).clip(CircleShape).background(Color(s.farbe)))
-                    },
-                )
+        val gruppen = einst.gruppen()
+        // nach Gruppen geordnet (ohne Gruppen: eine Reihe wie bisher)
+        (gruppen.indices.toList() + (-1)).forEach { g ->
+            val hier = seiten.indices.filter {
+                it != einst.pauseSeite && (if (g >= 0) seiten[it].gruppe == g else seiten[it].gruppe !in gruppen.indices)
+            }
+            if (hier.isEmpty()) return@forEach
+            if (g >= 0) Text(
+                gruppen[g].name,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                hier.forEach { i ->
+                    val s = seiten[i]
+                    val aktiv = laeuft && letztes!!.seite == i
+                    FilterChip(
+                        selected = aktiv,
+                        onClick = { if (!aktiv) umschalten(i) },
+                        label = { Text(s.name) },
+                        leadingIcon = {
+                            Spacer(Modifier.size(12.dp).clip(CircleShape).background(Color(s.farbe)))
+                        },
+                    )
+                }
             }
         }
 

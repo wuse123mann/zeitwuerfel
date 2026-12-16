@@ -35,6 +35,25 @@ immer, was gerade zählt. Ist das Handy nicht in der Nähe, merkt sich der Buzze
 und schickt sie beim nächsten Verbinden. Die Uhrzeit bekommt er bei jeder Verbindung vom Handy und,
 wenn ein WLAN eingerichtet ist, zusätzlich per NTP aus dem Internet.
 
+### Zwei Ebenen: Gruppe → Tätigkeit
+
+Sobald in der App Gruppen angelegt sind (unter **Projekte**, z. B. per **Vorlage übernehmen**), hat der
+Buzzer zwei Ebenen. Auf Gruppen wird nie gebucht, nur auf Tätigkeiten.
+
+| Schritt | Ring | Display |
+|---|---|---|
+| **Drehen** | Gruppen als Abschnitte in ihren Farben, am Ende das graue Stopp-Feld | oben „Gruppe“, groß der Gruppenname, unten ihre Tätigkeiten |
+| **Drücken** auf einer Gruppe | die Tätigkeiten dieser Gruppe, am Ende „Zurück“ (grau) | oben die Gruppe, groß die Tätigkeit, unten z. B. „2 / 4“ |
+| **Drehen, Drücken** | – | bucht die Tätigkeit |
+| **Drücken** auf „Zurück“ | wieder die Gruppen | |
+| **Lang drücken** auf einer Tätigkeit | – | Korrektur (wie oben) |
+| Stopp-Feld: **kurz** / **lang** | – | Pause / Beenden |
+
+Läuft eine Tätigkeit, zeigt das Display oben klein die Gruppe und darunter groß die Tätigkeit; der Ring leuchtet
+in ihrer Farbe. Ein weißer Punkt markiert in der Auswahl, wo gerade gebucht wird. Nach 8 s ohne Eingabe geht die
+Auswahl zu. Gebucht wird als „Gruppe › Tätigkeit“; Wochenbericht und CSV zeigen Summen pro Gruppe und darunter
+die Tätigkeiten (CSV mit eigenen Spalten „Gruppe“ und „Tätigkeit“). Bis zu 8 Gruppen und 24 Tätigkeiten.
+
 ## Die App
 
 * **Heute**: laufendes Projekt mit Stoppuhr, Tagessumme mit Tagesziel, Zeitleiste und Summe je Projekt.
@@ -224,7 +243,7 @@ Service `7a3e1001-2f5d-4c1b-9b0e-5a7c3e9d0001`, Gerätename `Zeitbuzzer`
 |---|---|---|
 | Zustand | `…1002` read/notify | laufendes Projekt (0–11, 255 = keins), letztes Projekt, Uhr gültig, WLAN (0 aus, 1 verbindet, 2 verbunden, 3 Fehler), IP (4 Byte) |
 | Ereignis | `…1003` notify | seq (u32), Unix-Zeit (u32), Projekt (u8, `FE` = Stopp), Art (u8: 0 Wechsel, 1 Korrektur, 2 Beendet) |
-| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB (alt, nur Projekt 1–6) · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Stopp-Feld · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) · `0E` Projektname (u8 Projekt, UTF-8, max. 32 Byte) · `11` Projekte (u8 Anzahl 2–12, je r,g,b) · `15` Farbsättigung (ab Firmware 1.7.0 ohne Wirkung) · `14` Token für WLAN (u8 Länge, Text) · `13` Ring-Anzeige (u8 laufend ganz, u8 Auswahl ganz) · `12` Ring bei Stopp (u8 Modus 0 aus/1 Farbe/2 Effekte, u16 Minuten, 0 = immer, r, g, b) · `0F` WLAN speichern (u8 Länge + SSID, u8 Länge + Passwort; gleicher Name ändert, leere SSID = alle vergessen) · `10` WLAN vergessen (u8 Länge + SSID) · `16` WLAN jetzt neu verbinden |
+| Steuerung | `…1004` write | `01` Zeit setzen · `02` alle senden · `03` bis seq bestätigen · `04` 6×RGB (alt, nur Projekt 1–6) · `06` Projekt zeigen (FF = aus) · `07` Helligkeit · `08` Stopp-Feld · `09` WLAN-Update · `0B` laufendes + letztes Projekt · `0D` Ausrichtung (Start-LED, Bits: 0 Ring andersrum, 1 Drehrichtung andersrum, 2 halbe Rasten) · `0E` Projektname (u8 Projekt, UTF-8, max. 32 Byte) · `11` Projekte (u8 Anzahl 2–24, je r,g,b) · `15` Farbsättigung (ab Firmware 1.7.0 ohne Wirkung) · `14` Token für WLAN (u8 Länge, Text) · `13` Ring-Anzeige (u8 laufend ganz, u8 Auswahl ganz) · `12` Ring bei Stopp (u8 Modus 0 aus/1 Farbe/2 Effekte, u16 Minuten, 0 = immer, r, g, b) · `0F` WLAN speichern (u8 Länge + SSID, u8 Länge + Passwort; gleicher Name ändert, leere SSID = alle vergessen) · `10` WLAN vergessen (u8 Länge + SSID) · `16` WLAN jetzt neu verbinden · `17` Gruppen (u8 Anzahl 0–8, je r,g,b; 0 = eine Ebene) · `18` Gruppenname (u8 Gruppe, UTF-8) · `19` Zuordnung (u8 Anzahl Projekte, je u8 Gruppe, FF = keine) |
 | Info | `…1005` read | Firmware-Version |
 | WLANs | `…1006` read/notify | Text, je Zeile ein WLAN: zuerst das verbundene (leer = keins), dann alle gespeicherten |
 | WLAN-Status | `…1007` read/notify | Klartext (max. 180 Byte): was der Buzzer gerade tut bzw. warum es nicht klappt (z. B. „Passwort falsch?“), Signal, IP, und welche gespeicherten WLANs der letzte Scan gesehen hat |

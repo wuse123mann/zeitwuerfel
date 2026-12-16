@@ -31,7 +31,20 @@ data class Abschnitt(
     val dauer get() = ende - start
 }
 
-data class Seite(val name: String, val farbe: Int)
+/** Eine Tätigkeit (bzw. ein Projekt) am Buzzer; [gruppe] = Index in den Gruppen, -1 = keine. */
+data class Seite(val name: String, val farbe: Int, val gruppe: Int = -1)
+
+/** Obere Ebene am Buzzer: nur zum Auswählen, darauf wird nie gebucht. */
+data class Gruppe(val name: String, val farbe: Int)
+
+/** Trenner zwischen Gruppe und Tätigkeit in gespeicherten Namen: „Support › Hardware“. */
+const val TRENNER = " › "
+
+/** „Support › Hardware“ → („Support“, „Hardware“); ohne Gruppe → („“, Name). */
+fun teileName(name: String): Pair<String, String> {
+    val i = name.indexOf(TRENNER)
+    return if (i < 0) "" to name else name.substring(0, i) to name.substring(i + TRENNER.length)
+}
 
 object Farben {
     /**
@@ -59,7 +72,8 @@ object Farben {
 class Einstellungen(context: Context) {
     companion object {
         const val MIN_PROJEKTE = 2
-        const val MAX_PROJEKTE = 12
+        const val MAX_PROJEKTE = 24
+        const val MAX_GRUPPEN = 8
     }
 
     private val p = context.getSharedPreferences("einstellungen", Context.MODE_PRIVATE)
@@ -108,21 +122,95 @@ class Einstellungen(context: Context) {
         Seite(
             p.getString("name$it", null) ?: standard.getOrNull(it)?.name ?: "Projekt ${it + 1}",
             p.getInt("farbe$it", standard.getOrNull(it)?.farbe ?: Farben.auswahl[it % Farben.auswahl.size]),
+            p.getInt("gruppe$it", -1),
         )
     }
 
     fun speichereSeite(i: Int, s: Seite) =
-        p.edit().putString("name$i", s.name).putInt("farbe$i", s.farbe).apply()
+        p.edit().putString("name$i", s.name).putInt("farbe$i", s.farbe).putInt("gruppe$i", s.gruppe).apply()
 
-    /** Neues Projekt hinten anhängen, in einer Farbe, die noch nicht vergeben ist. */
-    fun projektHinzufuegen(): Boolean {
+    /** Neue Tätigkeit hinten anhängen (in [gruppe]), in einer Farbe, die noch nicht vergeben ist. */
+    fun projektHinzufuegen(gruppe: Int = -1): Boolean {
         val n = anzahl
         if (n >= MAX_PROJEKTE) return false
         val belegt = seiten().map { it.farbe }.toSet()
-        val farbe = Farben.auswahl.firstOrNull { it !in belegt } ?: Farben.auswahl[n % Farben.auswahl.size]
-        speichereSeite(n, Seite("Projekt ${n + 1}", farbe))
+        val farbe = gruppen().getOrNull(gruppe)?.farbe
+            ?: Farben.auswahl.firstOrNull { it !in belegt } ?: Farben.auswahl[n % Farben.auswahl.size]
+        speichereSeite(n, Seite(if (gruppe >= 0) "Tätigkeit ${n + 1}" else "Projekt ${n + 1}", farbe, gruppe))
         anzahl = n + 1
         return true
+    }
+
+    // ---------------------------------------------------------------- Gruppen (zwei Ebenen)
+    fun gruppen(): List<Gruppe> = (0 until p.getInt("gAnzahl", 0).coerceIn(0, MAX_GRUPPEN)).map {
+        Gruppe(p.getString("gName$it", null) ?: "Gruppe ${it + 1}", p.getInt("gFarbe$it", Farben.auswahl[it % 11]))
+    }
+
+    fun speichereGruppe(i: Int, g: Gruppe) =
+        p.edit().putString("gName$i", g.name).putInt("gFarbe$i", g.farbe).apply()
+
+    fun gruppeHinzufuegen(): Boolean {
+        val n = gruppen().size
+        if (n >= MAX_GRUPPEN) return false
+        speichereGruppe(n, Gruppe("Gruppe ${n + 1}", Farben.auswahl[(n * 3) % 11]))
+        p.edit().putInt("gAnzahl", n + 1).apply()
+        return true
+    }
+
+    /** Gruppe löschen; ihre Tätigkeiten bleiben, nur ohne Gruppe. */
+    fun gruppeLoeschen(g: Int) {
+        val liste = gruppen().toMutableList()
+        if (g !in liste.indices) return
+        liste.removeAt(g)
+        liste.forEachIndexed { k, x -> speichereGruppe(k, x) }
+        p.edit().putInt("gAnzahl", liste.size).apply()
+        seiten().forEachIndexed { i, s ->
+            when {
+                s.gruppe == g -> speichereSeite(i, s.copy(gruppe = -1))
+                s.gruppe > g -> speichereSeite(i, s.copy(gruppe = s.gruppe - 1))
+            }
+        }
+    }
+
+    /** Name, wie er gebucht wird: mit Gruppe davor („Support › Hardware“). */
+    fun buchungsName(i: Int): String {
+        if (i == pauseSeite) return "Pause"
+        val s = seiten().getOrNull(i) ?: return "Projekt ${i + 1}"
+        val g = gruppen().getOrNull(s.gruppe)
+        return if (g != null) "${g.name}$TRENNER${s.name}" else s.name
+    }
+
+    /** Vorlage: Gruppen und Tätigkeiten aus der Buchungstabelle (ersetzt die bisherigen). */
+    fun vorlageUebernehmen() {
+        val gruppen = listOf(
+            Gruppe("Allgemeines", Farben.auswahl[6]),
+            Gruppe("Support", Farben.auswahl[4]),
+            Gruppe("Shared Service", Farben.auswahl[8]),
+            Gruppe("Projekte", Farben.auswahl[1]),
+        )
+        val taetigkeiten = listOf(
+            0 to "Allgemeine Tätigkeiten", 0 to "Regeltermine", 0 to "Asset und Lagerverwaltung", 0 to "Patchmanagement",
+            1 to "Allgemein", 1 to "Hardware", 1 to "virtuell", 1 to "Software",
+            2 to "JSD", 2 to "Zagreb", 2 to "Atlassian",
+            3 to "Allgemein", 3 to "Softwarepaketierung (AAS-OP-IT)", 3 to "Hardwaretausch", 3 to "Inventur",
+        )
+        val e = p.edit()
+        gruppen.forEachIndexed { i, g -> e.putString("gName$i", g.name).putInt("gFarbe$i", g.farbe) }
+        e.putInt("gAnzahl", gruppen.size)
+        // Tätigkeiten einer Gruppe: Farbtöne leicht um die Gruppenfarbe verteilt (am Ring unterscheidbar)
+        taetigkeiten.forEachIndexed { i, (g, name) ->
+            val inGruppe = taetigkeiten.filter { it.first == g }
+            val k = taetigkeiten.take(i).count { it.first == g }
+            val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(gruppen[g].farbe, it) }
+            val farbe = android.graphics.Color.HSVToColor(
+                floatArrayOf(((hsv[0] + (k - (inGruppe.size - 1) / 2f) * 16f) % 360f + 360f) % 360f, 1f, 1f)
+            )
+            e.putString("name$i", name).putInt("farbe$i", farbe).putInt("gruppe$i", g)
+        }
+        val pause = taetigkeiten.size
+        e.putString("name$pause", "Pause").putInt("farbe$pause", Farben.auswahl[11]).putInt("gruppe$pause", -1)
+        for (i in pause + 1 until MAX_PROJEKTE) e.remove("name$i").remove("farbe$i").remove("gruppe$i")
+        e.putInt("anzahl", pause + 1).putInt("pause", pause).apply()
     }
 
     /** Projekt [i] löschen; die dahinter rücken nach. Die bisherigen Zeiten bleiben erhalten. */
@@ -131,7 +219,7 @@ class Einstellungen(context: Context) {
         if (liste.size <= MIN_PROJEKTE || i !in liste.indices) return false
         liste.removeAt(i)
         liste.forEachIndexed { k, s -> speichereSeite(k, s) }
-        p.edit().remove("name${liste.size}").remove("farbe${liste.size}").apply()
+        p.edit().remove("name${liste.size}").remove("farbe${liste.size}").remove("gruppe${liste.size}").apply()
         anzahl = liste.size
         val ps = pauseSeite
         pauseSeite = when {
@@ -398,6 +486,10 @@ fun wochenbericht(abschnitte: List<Abschnitt>, montag: LocalDate): List<Wochenze
         Wochenzeile(name, liste.last().ereignis.farbe, proTag)
     }.sortedByDescending { it.summe }
 }
+
+/** Wochenbericht nach Gruppe geordnet (größte zuerst); ohne Gruppen eine Liste mit Gruppe „“. */
+fun nachGruppen(bericht: List<Wochenzeile>): List<Pair<String, List<Wochenzeile>>> =
+    bericht.groupBy { teileName(it.name).first }.toList().sortedByDescending { (_, l) -> l.sumOf { it.summe } }
 
 /** Dauer ohne „h“, für Tabellen: 1:05 */
 fun kurzDauer(sekunden: Long): String {

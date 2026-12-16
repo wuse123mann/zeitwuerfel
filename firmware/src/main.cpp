@@ -40,7 +40,7 @@
 #include "driver/rmt.h"
 #include "driver/gpio.h"
 
-#define FW_VERSION "1.7.1"
+#define FW_VERSION "1.8.0"
 
 // ---------------------------------------------------------------- Pins
 static const int PIN_ENC_A    = 3;
@@ -51,7 +51,7 @@ static const int PIN_SDA      = 6;   // OLED
 static const int PIN_SCL      = 7;
 
 static const int NUM_LEDS  = 24;
-static const int MAX_PROJ  = 12;
+static const int MAX_PROJ  = 24;
 static int numProj = 6;           // Anzahl der Projekte, kommt aus der App
 static const uint8_t KEINS = 0xFF;
 static const uint8_t STOPP = 0xFE;   // im Ereignis: Zeiterfassung angehalten
@@ -82,7 +82,10 @@ enum : uint8_t {
   CMD_NAME       = 0x0E,  // u8 Projekt, dann der Name als UTF-8 (max. 32 Byte)
   CMD_WLAN       = 0x0F,  // u8 Länge, SSID, u8 Länge, Passwort: hinzufügen/ändern (SSID leer = alle vergessen)
   CMD_WLAN_WEG   = 0x10,  // u8 Länge, SSID: dieses WLAN vergessen
-  CMD_PROJEKTE   = 0x11,  // u8 Anzahl (2–12), dann je Projekt r,g,b
+  CMD_PROJEKTE   = 0x11,  // u8 Anzahl (2–24), dann je Projekt r,g,b
+  CMD_GRUPPEN    = 0x17,  // u8 Anzahl Gruppen (0 = eine Ebene), dann je Gruppe r,g,b
+  CMD_GRUPPENAME = 0x18,  // u8 Gruppe, dann der Name als UTF-8 (max. 32 Byte)
+  CMD_ZUORDNUNG  = 0x19,  // u8 Anzahl Projekte, dann je Projekt die Gruppe (0xFF = keine)
   CMD_TOKEN      = 0x14,  // u8 Länge, Token (max. 32) für den Zugriff über WLAN
   CMD_SAETTIGUNG = 0x15,  // (veraltet, ab 1.7.0 ohne Wirkung)
   CMD_RINGMODUS  = 0x13,  // u8 laufendes Projekt ganzer Ring (1) / nur Abschnitt (0), u8 Auswahl ganzer Ring (1) / alle Abschnitte (0)
@@ -128,6 +131,15 @@ static uint8_t letztes = KEINS;   // zuletzt gelaufenes Projekt (zum Weitermache
 
 static const int MAX_NAME = 32;
 static char namen[MAX_PROJ][MAX_NAME + 1];
+
+// ---- Zwei Ebenen: Gruppe (nur zum Auswählen, darauf wird nie gebucht) → Tätigkeit
+static const int MAX_GRUPPEN = 8;
+static int numGruppen = 0;                      // 0 = eine Ebene wie früher
+static uint8_t gruppenFarbe[MAX_GRUPPEN][3];
+static char gruppenName[MAX_GRUPPEN][MAX_NAME + 1];
+static uint8_t projGruppe[MAX_PROJ];            // Gruppe je Tätigkeit, 0xFF = keine (z. B. Pause)
+static bool zweiEbenen() { return numGruppen > 0; }
+static int gruppeVon(int p) { return (p >= 0 && p < numProj && projGruppe[p] < numGruppen) ? projGruppe[p] : -1; }
 
 Preferences prefs;
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE, PIN_SCL, PIN_SDA);
@@ -465,6 +477,16 @@ static void loadAll() {
     if (n.length() == 0) n = String("Projekt ") + (i + 1);
     strlcpy(namen[i], n.c_str(), sizeof(namen[i]));
   }
+  numGruppen = min((int)prefs.getUChar("ng", 0), MAX_GRUPPEN);
+  if (prefs.isKey("gcol")) prefs.getBytes("gcol", gruppenFarbe, sizeof(gruppenFarbe));
+  memset(projGruppe, 0xFF, sizeof(projGruppe));
+  if (prefs.isKey("gzu")) prefs.getBytes("gzu", projGruppe, sizeof(projGruppe));
+  for (int g = 0; g < MAX_GRUPPEN; g++) {
+    char key[4] = {'g', (char)('0' + g), 0};
+    String n = prefs.getString(key, "");
+    if (n.length() == 0) n = String("Gruppe ") + (g + 1);
+    strlcpy(gruppenName[g], n.c_str(), sizeof(gruppenName[g]));
+  }
 }
 
 // ---------------------------------------------------------------- Drehgeber
@@ -594,7 +616,7 @@ static void ringFuellen(const uint8_t* c, int level) {
 
 // Laufendes Projekt: ganzer Ring oder nur sein Abschnitt (Einstellung in der App)
 static void laufendSetzen(int proj, const uint8_t* c, int level) {
-  if (laufendGanz || proj < 0 || proj >= numProj) ringFuellen(c, level);
+  if (laufendGanz || zweiEbenen() || proj < 0 || proj >= numProj) ringFuellen(c, level);
   else for (int i = 0; i < NUM_LEDS; i++) if (projVonLed(i) == proj) setzen(i, c, level);
 }
 
@@ -650,11 +672,50 @@ static void ausgeben() {
 }
 
 // ---------------------------------------------------------------- Anzeige-Zustand
-enum Modus { ANZEIGE, AUSWAHL };
+enum Modus { ANZEIGE, AUSWAHL, AUSWAHL_GRUPPE };
 static Modus modus = ANZEIGE;
 static int auswahl = 0;
 static uint32_t auswahlBis = 0;
 static const uint32_t AUSWAHL_MS = 8000;
+
+// Zwei Ebenen: erst Gruppe (+ Stopp-Feld am Ende), dann Tätigkeit (+ „Zurück“ am Ende)
+static int auswahlGruppe = 0;     // numGruppen = Stopp-Feld
+static int tListe[MAX_PROJ];      // Tätigkeiten der gewählten Gruppe
+static int tAnzahl = 0;
+static int tPos = 0;              // tAnzahl = „Zurück“
+
+static void tListeBauen(int g) {
+  tAnzahl = 0;
+  for (int i = 0; i < numProj; i++) if (projGruppe[i] == g && i != pauseProj) tListe[tAnzahl++] = i;
+}
+
+static void gruppenAuswahlOeffnen(uint32_t now) {
+  modus = AUSWAHL_GRUPPE;
+  int g = gruppeVon(aktuell != KEINS ? aktuell : letztes);
+  auswahlGruppe = g >= 0 ? g : 0;
+  auswahlBis = now + AUSWAHL_MS;
+}
+
+static void taetigkeitAuswahlOeffnen(int g, uint32_t now) {
+  modus = AUSWAHL;
+  tListeBauen(g);
+  tPos = 0;
+  for (int k = 0; k < tAnzahl; k++) if (tListe[k] == aktuell) tPos = k;
+  if (tPos < tAnzahl) auswahl = tListe[tPos];
+  auswahlBis = now + AUSWAHL_MS;
+}
+
+// n gleich große Abschnitte in den Farben f; sel hell, Rest gedimmt, markiert mit weißem Punkt
+static void abschnitteZeichnen(int n, const uint8_t* const* f, int sel, int markiert) {
+  for (int i = 0; i < NUM_LEDS; i++) {
+    int a = i * n / NUM_LEDS;
+    setzen(i, f[a], a == sel ? 255 : 28);
+  }
+  if (markiert >= 0 && markiert != sel) {
+    static const uint8_t weiss[3] = {255, 255, 255};
+    setzen((markiert * NUM_LEDS * 2 + NUM_LEDS) / (2 * n), weiss, 70);
+  }
+}
 
 enum Effekt { E_KEINER, E_START, E_STOPP, E_KORREKTUR, E_HALLO };
 static Effekt effekt = E_HALLO;
@@ -770,10 +831,38 @@ static void zeichnen() {
   memset(px, 0, sizeof(px));
 
   if (zeigeProj >= 0) {
-    if (now < zeigeBis) { projektSetzen(zeigeProj, 255); ausgeben(); return; }
+    if (now < zeigeBis) {
+      if (zweiEbenen()) ringFuellen(colors[zeigeProj], 255);
+      else projektSetzen(zeigeProj, 255);
+      ausgeben();
+      return;
+    }
     zeigeProj = -1;
   }
 
+  if (zweiEbenen() && modus == AUSWAHL_GRUPPE) {
+    const uint8_t* f[MAX_GRUPPEN + 1];
+    for (int g = 0; g < numGruppen; g++) f[g] = gruppenFarbe[g];
+    f[numGruppen] = colors[pauseProj];
+    if (auswahlGanz) ringFuellen(f[min(auswahlGruppe, numGruppen)], 255);
+    else abschnitteZeichnen(numGruppen + 1, f, auswahlGruppe, gruppeVon(aktuell));
+    ausgeben();
+    return;
+  }
+  if (zweiEbenen() && modus == AUSWAHL) {
+    static const uint8_t zurueck[3] = {140, 140, 140};
+    const uint8_t* f[MAX_PROJ + 1];
+    int markiert = -1;
+    for (int k = 0; k < tAnzahl; k++) {
+      f[k] = colors[tListe[k]];
+      if (tListe[k] == aktuell) markiert = k;
+    }
+    f[tAnzahl] = zurueck;
+    if (auswahlGanz) ringFuellen(f[min(tPos, tAnzahl)], 255);
+    else abschnitteZeichnen(tAnzahl + 1, f, tPos, markiert);
+    ausgeben();
+    return;
+  }
   if (modus == AUSWAHL && auswahlGanz) {
     ringFuellen(colors[auswahl], 255);
     ausgeben();
@@ -933,6 +1022,8 @@ static void oledAnzeigen(int modusJetzt, int auswahlJetzt, int zeigen) {
   // Was soll drauf?
   const char* titel = nullptr;
   const char* name;
+  const char* fuss = nullptr;     // kleine Zeile unten (zwei Ebenen)
+  static char fussText[96];
   bool ausmachen = false;
   static char wlanTitel[24];
   bool wlanZeigen = modusJetzt != 1 && zeigen < 0 && wlanAnzeigeAktiv(now);
@@ -947,11 +1038,40 @@ static void oledAnzeigen(int modusJetzt, int auswahlJetzt, int zeigen) {
     }
   } else if (zeigen >= 0) {
     name = namen[zeigen];
+    if (gruppeVon(zeigen) >= 0) titel = gruppenName[gruppeVon(zeigen)];
+  } else if (zweiEbenen() && modusJetzt == 1 && modus == AUSWAHL_GRUPPE) {
+    if (auswahlGruppe >= numGruppen) {
+      titel = "kurz Pause, lang Ende";
+      name = "Stopp";
+    } else {
+      titel = "Gruppe";
+      name = gruppenName[auswahlGruppe];
+      // darunter, was in der Gruppe steckt
+      fussText[0] = 0;
+      for (int i = 0; i < numProj; i++) {
+        if (projGruppe[i] != auswahlGruppe || i == pauseProj) continue;
+        if (fussText[0]) strlcat(fussText, ", ", sizeof(fussText));
+        strlcat(fussText, namen[i], sizeof(fussText));
+      }
+      fuss = fussText;
+    }
+  } else if (zweiEbenen() && modusJetzt == 1) {
+    int g = auswahlGruppe < numGruppen ? auswahlGruppe : 0;
+    titel = gruppenName[g];
+    if (tPos < tAnzahl) {
+      name = namen[tListe[tPos]];
+      snprintf(fussText, sizeof(fussText), "%d / %d", tPos + 1, tAnzahl);
+    } else {
+      name = "\u00ab Zur\u00fcck";
+      snprintf(fussText, sizeof(fussText), "zur Gruppenauswahl");
+    }
+    fuss = fussText;
   } else if (modusJetzt == 1) {
     titel = auswahlJetzt == pauseProj ? "kurz Pause, lang Ende" : "Drücken = starten";
     name = auswahlJetzt == pauseProj ? "Stopp" : namen[auswahlJetzt];
   } else if (aktuell != KEINS) {
     name = namen[aktuell];
+    if (gruppeVon(aktuell) >= 0) titel = gruppenName[gruppeVon(aktuell)];
     gestopptSeit = 0;
   } else {
     name = beendet ? "Beendet" : "Gestoppt";
@@ -972,18 +1092,39 @@ static void oledAnzeigen(int modusJetzt, int auswahlJetzt, int zeigen) {
 
   uint32_t sig = fnv(2166136261UL, name);
   sig = fnv(sig, titel ? titel : "");
+  sig = fnv(sig, fuss ? fuss : "");
   sig ^= (schritt << 24) ^ (brightness << 16);
   if (oledAn && sig == oledSignatur) return;
   oledSignatur = sig;
 
   oled.setContrast(brightness);
   oled.clearBuffer();
+  int unten = OLED_H;
+  if (fuss && fuss[0]) {
+    // kleine Zeile unten; zu lang → gekürzt mit „..“
+    oled.setFont(u8g2_font_6x10_tf);
+    char z[sizeof(fussText) + 4];
+    strlcpy(z, fuss, sizeof(z));
+    if (oled.getUTF8Width(z) > OLED_B - 4) {
+      char k[sizeof(fussText) + 4];
+      strlcpy(k, fuss, sizeof(k));
+      int n = strlen(k);
+      while (n > 0) {
+        do { n--; } while (n > 0 && (k[n] & 0xC0) == 0x80);   // UTF-8 nicht zerschneiden
+        k[n] = 0;
+        snprintf(z, sizeof(z), "%s..", k);
+        if (oled.getUTF8Width(z) <= OLED_B - 4) break;
+      }
+    }
+    oled.drawUTF8((OLED_B - oled.getUTF8Width(z)) / 2 + dx, OLED_H - 2, z);
+    unten = OLED_H - 12;
+  }
   if (titel) {
     oled.setFont(u8g2_font_6x10_tf);
     oled.drawUTF8((OLED_B - oled.getUTF8Width(titel)) / 2 + dx, 10 + dy, titel);
-    nameZeichnen(name, 14, OLED_H, dx, dy);
+    nameZeichnen(name, 14, unten, dx, dy);
   } else {
-    nameZeichnen(name, 0, OLED_H, dx, dy);
+    nameZeichnen(name, 0, unten, dx, dy);
   }
   oled.sendBuffer();
   if (!oledAn) { oled.setPowerSave(0); oledAn = true; }
@@ -1337,7 +1478,47 @@ static void handleCmd(const Cmd& c) {
       if (aktuell != KEINS && aktuell >= numProj) aktuell = KEINS;
       if (letztes != KEINS && letztes >= numProj) letztes = KEINS;
       if (auswahl >= numProj) auswahl = 0;
+      modus = ANZEIGE;
       updateStateChar(true);
+      break;
+    }
+    case CMD_GRUPPEN: {
+      if (c.len < 2) break;
+      int g = min((int)d[0], MAX_GRUPPEN);
+      if (c.len < 2 + 3 * g) break;
+      if (g == numGruppen && memcmp(gruppenFarbe, d + 1, 3 * g) == 0) break;
+      numGruppen = g;
+      memcpy(gruppenFarbe, d + 1, 3 * g);
+      prefs.putUChar("ng", numGruppen);
+      prefs.putBytes("gcol", gruppenFarbe, sizeof(gruppenFarbe));
+      modus = ANZEIGE;
+      break;
+    }
+    case CMD_GRUPPENAME: {
+      if (c.len < 2 || d[0] >= MAX_GRUPPEN) break;
+      char n[MAX_NAME + 1];
+      int l = min((int)c.len - 2, MAX_NAME);
+      memcpy(n, d + 1, l);
+      n[l] = 0;
+      if (l == 0) snprintf(n, sizeof(n), "Gruppe %d", d[0] + 1);
+      if (strcmp(n, gruppenName[d[0]]) != 0) {
+        strlcpy(gruppenName[d[0]], n, sizeof(gruppenName[d[0]]));
+        char key[4] = {'g', (char)('0' + d[0]), 0};
+        prefs.putString(key, gruppenName[d[0]]);
+      }
+      break;
+    }
+    case CMD_ZUORDNUNG: {
+      if (c.len < 2) break;
+      int n = min((int)d[0], MAX_PROJ);
+      if (c.len < 2 + n) break;
+      uint8_t neu[MAX_PROJ];
+      memset(neu, 0xFF, sizeof(neu));
+      memcpy(neu, d + 1, n);
+      if (memcmp(neu, projGruppe, sizeof(neu)) == 0) break;
+      memcpy(projGruppe, neu, sizeof(neu));
+      prefs.putBytes("gzu", projGruppe, sizeof(projGruppe));
+      modus = ANZEIGE;
       break;
     }
     case CMD_TOKEN: {
@@ -1502,9 +1683,14 @@ static void handleCmd(const Cmd& c) {
       ausrichtBits = d[1];
       prefs.putUChar("start", ledStart);
       prefs.putUChar("bits", ausrichtBits);
-      // Vorschau: Auswahl mit Projekt 1, so sieht man, wo es beginnt und wie herum es geht
-      modus = AUSWAHL;
-      auswahl = 0;
+      // Vorschau: Auswahl mit Projekt 1 (bzw. Gruppe 1), so sieht man, wo es beginnt und wie herum es geht
+      if (zweiEbenen()) {
+        modus = AUSWAHL_GRUPPE;
+        auswahlGruppe = 0;
+      } else {
+        modus = AUSWAHL;
+        auswahl = 0;
+      }
       auswahlBis = millis() + 5000;
       break;
   }
@@ -1524,7 +1710,22 @@ static void eingaben() {
   uint32_t now = millis();
 
   int r = encRasten();
-  if (r != 0) {
+  bool gedreht = r != 0;
+  if (r != 0 && zweiEbenen()) {
+    if (modus == ANZEIGE) {
+      // erste Raste öffnet die Gruppenauswahl, bei der Gruppe des laufenden Projekts
+      gruppenAuswahlOeffnen(now);
+      if (r > 0) r--; else r++;
+    }
+    if (modus == AUSWAHL_GRUPPE) {
+      int n = numGruppen + 1;
+      auswahlGruppe = ((auswahlGruppe + r) % n + n) % n;
+    } else {
+      int n = tAnzahl + 1;
+      tPos = ((tPos + r) % n + n) % n;
+      if (tPos < tAnzahl) auswahl = tListe[tPos];
+    }
+  } else if (r != 0) {
     if (modus != AUSWAHL) {
       // erste Raste öffnet nur die Auswahl, beim laufenden bzw. zuletzt gelaufenen Projekt
       modus = AUSWAHL;
@@ -1532,6 +1733,8 @@ static void eingaben() {
       if (r > 0) r--; else r++;
     }
     auswahl = ((auswahl + r) % numProj + numProj) % numProj;
+  }
+  if (gedreht) {
     wlanAnzeigeProzent = -1;
     gestopptMs = 0;
     auswahlBis = now + AUSWAHL_MS;
@@ -1543,7 +1746,13 @@ static void eingaben() {
     case T_KURZ:
       zeigeProj = -1;
       wlanAnzeigeProzent = -1;
-      if (modus == AUSWAHL) {
+      if (zweiEbenen() && modus == AUSWAHL_GRUPPE) {
+        if (auswahlGruppe >= numGruppen) { modus = ANZEIGE; anhalten(); }
+        else taetigkeitAuswahlOeffnen(auswahlGruppe, now);
+      } else if (zweiEbenen() && modus == AUSWAHL) {
+        if (tPos >= tAnzahl) { modus = AUSWAHL_GRUPPE; auswahlBis = now + AUSWAHL_MS; }
+        else { modus = ANZEIGE; if (tListe[tPos] != aktuell) starten(tListe[tPos]); }
+      } else if (modus == AUSWAHL) {
         modus = ANZEIGE;
         if (auswahl == pauseProj) anhalten();
         else if (auswahl != aktuell) starten(auswahl);
@@ -1551,6 +1760,8 @@ static void eingaben() {
         anhalten();
       } else if (letztes != KEINS && letztes != pauseProj) {
         starten(letztes);
+      } else if (zweiEbenen()) {
+        gruppenAuswahlOeffnen(now);  // noch nie etwas gelaufen: Auswahl zeigen
       } else {
         modus = AUSWAHL;  // noch nie etwas gelaufen: Auswahl zeigen
         auswahl = 0;
@@ -1560,7 +1771,13 @@ static void eingaben() {
     case T_LANG:
       zeigeProj = -1;
       wlanAnzeigeProzent = -1;
-      if (modus == AUSWAHL) {
+      if (zweiEbenen() && modus == AUSWAHL_GRUPPE) {
+        if (auswahlGruppe >= numGruppen) { modus = ANZEIGE; beenden(); }
+        else taetigkeitAuswahlOeffnen(auswahlGruppe, now);
+      } else if (zweiEbenen() && modus == AUSWAHL) {
+        if (tPos >= tAnzahl) { modus = AUSWAHL_GRUPPE; auswahlBis = now + AUSWAHL_MS; }
+        else { modus = ANZEIGE; korrigieren(tListe[tPos]); }
+      } else if (modus == AUSWAHL) {
         modus = ANZEIGE;
         if (auswahl == pauseProj) beenden();
         else korrigieren(auswahl);
@@ -1572,7 +1789,7 @@ static void eingaben() {
       break;
   }
 
-  if (modus == AUSWAHL && (int32_t)(now - auswahlBis) >= 0) modus = ANZEIGE;  // nichts gewählt
+  if (modus != ANZEIGE && (int32_t)(now - auswahlBis) >= 0) modus = ANZEIGE;  // nichts gewählt
 }
 
 // ---------------------------------------------------------------- Setup / Loop
@@ -1638,6 +1855,6 @@ void loop() {
   pumpDump();
   eingaben();
   zeichnen();
-  if (millis() > 1500) oledAnzeigen(modus == AUSWAHL ? 1 : 0, auswahl, zeigeProj);  // erst Startbild
+  if (millis() > 1500) oledAnzeigen(modus != ANZEIGE ? 1 : 0, auswahl, zeigeProj);  // erst Startbild
   delay(5);
 }
